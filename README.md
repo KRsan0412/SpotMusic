@@ -1,0 +1,121 @@
+# SpotMusic
+
+[![Windows 도우미 다운로드](https://img.shields.io/badge/Windows-도우미%20다운로드-0078D4?logo=windows)](https://github.com/KRsan0412/SpotMusic/releases/download/windows-helper/SpotMusicWindows.exe)
+
+Paper 26.4.1용 가사 표시 플러그인입니다. 현재 곡명은 닉네임 위에 `가수 - 곡 이름`으로 표시됩니다. 각 플레이어는 캐릭터 주변에 교대로 나타나는 가사와 다음 줄을 볼 수 있습니다. 가사와 곡명을 그리는 `TextDisplay`에는 히트박스가 없어 플레이어와 투사체가 그대로 통과합니다.
+
+## 설치
+
+1. Java 25로 실행하는 Paper 서버의 `plugins` 폴더에 `build/SpotMusic-<버전>.jar`를 복사하고 서버를 시작합니다. 업데이트할 때는 이전 SpotMusic JAR를 교체합니다.
+2. 게임에서 `/lyrics demo`로 내장 데모를 재생합니다. `/lyrics`에서 표시 위치와 크기를 조절할 수 있습니다.
+3. Minecraft 서버 링크에 **웹사이트(Website)** 주소가 있으면 LRCLIB 조회에 자동으로 사용됩니다. 웹사이트가 없으면 OP 계정으로 `/lyrics contact <운영자 이메일 또는 프로젝트 웹사이트 주소>`를 한 번 실행하세요. 서버 콘솔에서는 `/`를 빼고 입력합니다. 값은 `plugins/SpotMusic/config.yml`에 저장되고 가사 조회에 즉시 적용됩니다.
+
+처음 설치한 서버에서는 권한이 있는 관리자에게 **[SpotMusic 시작 가이드]**를 한 번 안내합니다. 채팅에서 클릭하거나 `/lyrics first`를 입력하면 Tailscale 다운로드 링크, 서버용 명령 및 설정 복사 버튼, Windows 도우미 연결 순서가 표시됩니다. 기존 서버에서도 `/lyrics first`로 가이드를 열 수 있습니다. 콘솔 명령은 `lyrics first`입니다.
+
+관리자는 `/lyrics reload`로 `config.yml`, `preferences.yml`, `ai-keys.yml`을 다시 읽어 적용할 수 있습니다. 콘솔에서는 `lyrics reload`를 입력합니다. 브리지 포트를 바꾸거나 브리지를 끄면 기존 Windows 연결이 종료됩니다. 로컬 가사 파일을 수정했다면 다음 `/lyrics local`에서 새 내용을 읽습니다.
+
+`/lyrics contact`는 현재 설정 상태를 확인합니다. `/lyrics contact auto`는 직접 설정한 값을 지우고 서버 웹사이트 자동 감지로 돌아갑니다. LRCLIB는 요청을 식별하기 위해 앱 이름·버전과 웹사이트 주소 또는 이메일을 요구합니다. 일반 조회에는 API 키가 필요 없습니다. [LRCLIB API 문서](https://lrclib.net/docs)
+
+## Windows 자동 싱크
+
+1. 음악이 재생되는 Windows 10(1809 이상) 또는 11 PC에서 `build/SpotMusicWindows-1.2.2.exe`를 엽니다.
+2. Minecraft에서 `/lyrics link`를 입력하고 채팅의 **Windows 연결 코드 복사**를 클릭합니다. 3분 안에 도우미 창에 붙여 넣고 Enter를 누릅니다.
+3. 도우미를 열어 둔 상태에서 Spotify 데스크톱 앱이나 브라우저의 음악을 재생합니다. Windows가 곡 정보와 타임라인을 제공하면 SpotMusic은 재생, 일시정지, 곡 변경, 재생 위치 이동을 따라갑니다. Windows가 타임라인을 주지 않는 플레이어는 곡명 표시만 지원합니다. [Windows 미디어 세션 API](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)
+4. `/lyrics unlink`로 언제든 연결을 끊습니다. Minecraft에서 나가거나 서버가 재시작되면 Windows 도우미가 새 코드를 입력할 수 있는 화면으로 돌아옵니다. 같은 창에 새 `/lyrics link` 코드를 붙여 넣으세요. 잠깐 연결이 불안정할 때는 먼저 자동으로 다시 시도합니다.
+
+기본적으로 Windows가 현재 재생 대상으로 선택한 앱을 따릅니다. PowerShell에서 `./build/SpotMusicWindows-1.2.2.exe --source=Spotify`로 실행하면 이름에 `Spotify`가 들어가는 미디어 세션을 사용합니다. 웹 플레이어는 브라우저 이름으로 노출될 수 있으므로 기본 모드로 실행하세요. `--check`는 Windows의 재생 위치 제공 여부를 로컬에서 확인합니다. `--diagnose https://서버주소:8443`은 연결 코드 없이 도우미에서 HTTPS 브리지에 접근할 수 있는지 검사합니다.
+
+기본 연결 주소는 `http://127.0.0.1:8765`로, Paper와 도우미가 같은 PC에 있을 때 사용할 수 있습니다. 다른 PC에서는 도우미가 접속할 수 있는 HTTPS 주소가 필요합니다. SpotMusic은 로컬 HTTP 서버를 시작하고 설정된 HTTPS 주소를 연결 코드에 넣습니다. HTTPS 주소를 만드는 데 필요한 DNS, 인증서, 공유기 설정은 서버 운영 환경에서 구성합니다.
+
+### 다른 PC에서 연결하기
+
+#### 도메인이나 포트 포워딩 없이 Tailscale Funnel 사용
+
+1. **Paper가 실행되는 PC**에만 Tailscale을 설치하고 로그인합니다. Windows라면 관리자 PowerShell에서 다음 명령을 실행합니다. 최초 실행 시 브라우저에서 Funnel 활성화를 승인합니다. `8765`를 바꿨다면 명령의 마지막 포트도 맞춥니다. [Tailscale 설치](https://tailscale.com/docs/install) · [Funnel 활성화](https://tailscale.com/docs/features/tailscale-funnel)
+
+   ```powershell
+   tailscale funnel --bg --https=8443 http://127.0.0.1:8765
+   ```
+
+2. 서버의 `plugins/SpotMusic/config.yml`을 다음처럼 설정한 뒤 `/lyrics reload`를 실행합니다.
+
+   ```yaml
+   playback-bridge:
+     enabled: true
+     port: 8765
+     public-url: 'tailscale'
+   ```
+
+3. Minecraft에서 `/lyrics link`를 실행합니다. SpotMusic이 브리지로 연결된 공개 Funnel의 HTTPS 주소를 찾아 코드에 자동으로 넣습니다. 다른 PC에서는 기존 SpotMusic Windows 도우미에 그 코드만 붙여 넣습니다.
+
+서버에서 `tailscale funnel status`로 연결 주소를 확인할 수 있습니다. 이 구성에서 `8443`은 Tailscale이 제공하는 공개 HTTPS 포트이며, 공유기에서 열 필요가 없습니다. 이 Funnel을 끄려면 서버에서 `tailscale funnel --https=8443 off`를 실행합니다. 같은 PC에서만 쓰려면 `public-url: ''`로 돌아갑니다. [Funnel CLI 설명](https://tailscale.com/docs/reference/tailscale-cli/funnel)
+
+#### 직접 HTTPS 주소 설정
+
+공인 인터넷에서 접속할 수 있는 서버라면 Paper와 같은 PC에 Caddy를 설치합니다. 사용할 도메인(예시의 `music.example.com`)의 DNS를 서버 공인 IP로 연결하고, TCP 80·443이 Caddy에 도달하도록 방화벽과 필요한 경우 공유기를 설정합니다. `8765`는 Caddy가 같은 PC에서 접속하는 포트입니다. [Caddy HTTPS 설정](https://caddyserver.com/docs/quick-starts/https)
+
+다음 예시에서 도메인을 바꿔 `Caddyfile`로 저장합니다.
+
+```caddyfile
+music.example.com {
+    @spotmusic path /spotmusic/v1/pair /spotmusic/v1/playback
+    reverse_proxy @spotmusic 127.0.0.1:8765
+    respond 404
+}
+```
+
+`caddy validate --config Caddyfile --adapter caddyfile`로 설정을 확인한 뒤 같은 폴더에서 `caddy run --config Caddyfile --adapter caddyfile`로 실행합니다. Caddy가 이미 실행 중이면 기존 설정에 사이트를 추가하고 `caddy reload --config Caddyfile --adapter caddyfile`을 사용합니다. [Caddy 명령어](https://caddyserver.com/docs/command-line)
+
+공유기에서 포트를 열기 어렵다면 Cloudflare Tunnel을 사용할 수 있습니다. Paper와 같은 PC에서 `cloudflared`를 실행하고, Cloudflare에서 관리하는 도메인에 공개 호스트 이름을 추가해 서비스 주소를 `http://127.0.0.1:8765`로 지정합니다. Windows 도우미는 연결 코드를 사용하므로 별도의 웹 로그인 화면이 필요한 라우트에는 연결할 수 없습니다. [Cloudflare Tunnel 설정](https://developers.cloudflare.com/tunnel/get-started/)
+
+두 방법 모두 서버의 `plugins/SpotMusic/config.yml`에 실제 HTTPS 주소를 입력합니다.
+
+```yaml
+playback-bridge:
+  enabled: true
+  port: 8765
+  public-url: 'https://music.example.com'
+```
+
+`/lyrics reload`를 실행한 뒤 다른 PC에서 `curl.exe -i https://music.example.com/spotmusic/v1/pair`를 실행합니다. `405 Method Not Allowed`와 `Allow: POST`가 오면 브리지까지 연결된 것입니다. Minecraft에서 새로 `/lyrics link`를 실행하고 코드를 다른 PC의 SpotMusic Windows 도우미에 입력합니다.
+
+도우미는 곡 제목, 가수, 앨범, 곡 길이와 재생 상태·재생 위치를 연결한 Paper 서버에 전송합니다. 서버는 곡을 찾을 때 제목, 가수, 앨범, 길이만 LRCLIB에 보냅니다. 재생 중인 곡과 가사의 공개 범위는 `/lyrics`에서 설정합니다. 연결 코드와 토큰은 메모리에만 유지됩니다.
+
+## 수동으로 가사 불러오기
+
+- `/lyrics find 제목`만으로 싱크 가사를 검색합니다. 동명곡이나 여러 버전을 구분하려면 `/lyrics find 제목 | 가수 | 앨범 | 곡 길이(초)`를 사용하세요. Windows 자동 싱크 중에 `/lyrics find` 또는 `/lyrics local`로 가사를 지정하면 연결을 유지하고 현재 재생 위치에 바로 맞춥니다. 이후 일시정지와 재생 위치 이동도 Windows를 따릅니다.
+- `.lrc` 또는 `.lyricsfile.yaml` 파일을 `plugins/SpotMusic/lyrics/`에 넣고 `/lyrics local 파일ID`로 불러옵니다. 예를 들어 `night-walk.lrc`의 파일 ID는 `night-walk`입니다. LRC의 `[ar:가수]`, `[ti:제목]`이나 Lyricsfile의 메타데이터에서 곡명을 읽습니다. [Lyricsfile 형식](https://lrclib.net/lyricsfile)
+- 곡을 불러온 뒤 외부 플레이어에서 곡을 시작하면서 `/lyrics start`를 실행합니다. 이미 재생 중이면 `/lyrics start 42.5`처럼 현재 위치를 초 단위로 입력합니다. `/lyrics pause`, `/lyrics seek 42.5`, `/lyrics stop`도 사용할 수 있습니다.
+- 타이밍이 있는 단어는 순서대로 강조됩니다. 줄 타이밍만 있는 곡은 줄 단위로 바뀝니다.
+
+자동·수동 조회 결과는 검색한 플레이어의 채팅에만 표시합니다. 서버 콘솔에는 검색 모드, 곡 정보, Windows 재생 위치 유무와 각 제공자의 HTTP 상태가 기록됩니다. 가사를 찾았어도 Windows 재생 위치가 아직 없으면 위치 정보가 도착할 때까지 기다립니다. 타임라인에서 가사 줄이 없는 구간과 간주 표시는 `...`으로 표시됩니다. 끝 시각이 없는 긴 LRC 줄의 여백은 추정합니다. [LRCLIB API 문서](https://lrclib.net/docs)
+
+## `/lyrics` 설정
+
+거리, 크기, 전역 싱크 오프셋, 곡별 싱크 오프셋을 설정합니다. 오프셋 두 값을 더해서 적용하며, 양수는 가사를 앞당깁니다. 좌클릭과 우클릭으로 값을 조절하고, 버리기 키(기본 `Q`)로 해당 항목을 초기화합니다. 물결과 잔상 효과는 고정 표시로 바꿀 수 있습니다. 머리 위 곡명 공개와 내 가사 표시는 각각 끌 수 있습니다. 설정은 Minecraft 플레이어 UUID별로 저장됩니다.
+
+- **가사 배치**에서 **고정**, **시야 따라가기**, **주변**을 전환합니다. 고정은 보는 방향의 중앙 아래, 시야 따라가기는 바라보는 쪽 앞에서 움직이는 가사, 주변은 캐릭터 몸 방향을 기준으로 옆과 뒤에 떠다니는 가사를 표시합니다. 이전 버전의 배치는 새 이름에 맞춰 이어집니다.
+- **다른 플레이어에게 내 가사 공개**를 켜면 주변 Java 및 Geyser Bedrock 플레이어에게 가사가 표시됩니다. 기본값은 꺼짐이며, **내 가사 표시**와 **머리 위 곡명 공개**는 각각 설정할 수 있습니다.
+- **보스바에 곡명 표시**는 재생 중인 `아티스트 - 곡 제목`을 내 화면 위에 띄웁니다. 기본값은 켜짐이며, 싱크 가사를 찾지 못한 곡도 표시합니다. 일시정지하거나 재생을 종료하면 사라집니다.
+- **가사 제공자 우선순위** 상자에서 옮길 제공자 아이템을 클릭한 뒤 원하는 위치의 아이템을 클릭합니다. 두 위치가 바뀌고 왼쪽부터 조회합니다. 우선 제공자에서 싱크를 찾지 못하면 다음 제공자를 시도합니다. Open Lyrics는 ivLyrics의 Open Lyrics가 사용하는 공개 백엔드 중 LRCMux의 Lyricsfile API를 이용합니다. [LRCMux API](https://lrcmux.dev/docs)
+- lrc.red는 웹사이트와 이메일을 요청에 포함합니다. Minecraft 서버 링크의 웹사이트와 `lrclib.contact`의 이메일을 자동으로 조합할 수 있습니다. OP가 `/lyrics lrcred <HTTPS 웹사이트 주소> <이메일>`을 사용하여 두 값을 직접 등록할 수도 있습니다. [lrc.red API](https://lrc.red/api)
+
+## AI 발음과 번역
+
+`/lyrics` → **AI 가사**에서 OpenAI 또는 Google Gemini를 선택하고, **API 키** 버튼을 눌러 키를 입력합니다. OP가 입력한 키는 서버의 `plugins/SpotMusic/ai-keys.yml`에 저장되며 `OPENAI_API_KEY` 또는 `GEMINI_API_KEY` 환경 변수도 사용할 수 있습니다. 모델 기본값은 `config.yml`의 `ai.openai-model`과 `ai.gemini-model`에서 바꿀 수 있습니다. [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) · [Google Gemini Interactions API](https://aistudio.google.com/api-reference/interactions-api?api-version=v1)
+
+**AI 모델 선택**은 현재 제공자의 등록된 API 키로 모델 목록을 조회합니다. 상자에 모든 페이지의 모델이 표시되며, 책 아이템을 누르면 그 모델이 번역과 AI 연결 테스트에 적용됩니다. 선택은 플레이어별·제공자별로 저장됩니다. **서버 기본 모델**을 누르면 개인 선택을 지울 수 있습니다. 목록에는 이미지·음성 등 번역에 맞지 않는 모델도 포함될 수 있으므로, 선택한 모델의 가사 번역 동작은 **AI 연결 테스트**에서 확인할 수 있습니다. [OpenAI 모델 목록 API](https://developers.openai.com/api/reference/resources/models/methods/list) · [Gemini 모델 목록 API](https://aistudio.google.com/api-reference/models/list-models)
+
+**가사 원문 언어**는 기본값이 자동 감지이며 직접 지정할 수 있습니다. **번역 도착어**는 한국어가 기본값이고 같은 메뉴에서 바꿀 수 있습니다. 발음은 원래 소리를 한글로 적고 번역은 선택한 도착어로 표시합니다. 성공, 실패, 원문과 도착어가 같아서 생략한 경우는 해당 플레이어의 채팅에만 알려줍니다. **AI 다시 요청**은 현재 가사 구간을 다시 확인합니다.
+
+**AI 연결 테스트**는 가사 대신 짧은 테스트 문장으로 현재 API 키와 모델을 확인합니다. Gemini 기본 모델의 Interactions 요청이 HTTP 503을 받으면 서버의 `Retry-After`를 지킨 뒤 같은 키로 Flash 모델의 `generateContent` 경로를 시도합니다. 대체 모델은 `ai.gemini-fallback-model`에서 바꿀 수 있고, 값을 비우면 대체 요청 없이 재시도합니다. 콘솔에서 모델, API 경로, HTTP 상태, 제공자 오류 코드를 확인할 수 있습니다. [Gemini 오류 안내](https://aistudio.google.com/docs/api-errors)
+
+번역 도착어가 한국어라면 한글로만 된 구간의 번역 요청을 생략합니다. 한 줄에 한글과 외국어가 섞이면 외국어 부분만 번역하고 한글은 그대로 표시합니다. 한글 발음 표기도 외국어 부분에만 적용됩니다. 플러그인은 AI 응답을 원래 타임라인의 각 줄 아래에 표시합니다. 재생을 기다리게 하지 않으며, API 계정의 사용량이 발생할 수 있습니다.
+
+## 빌드
+
+Windows PowerShell에서 Java 25를 사용합니다. `paper-26.4.1-90.jar`를 프로젝트 폴더에 두고 `./build.ps1`을 실행하거나, Paper JAR의 경로를 `./build.ps1 -PaperJar '경로'`로 지정합니다. 빌드 결과는 `plugin.yml`의 버전이 붙은 `build/SpotMusic-<버전>.jar`입니다. 필요한 컴파일 라이브러리가 로컬 Maven 캐시에 없으면 공개 저장소에서 받습니다.
+
+`./build-windows.ps1`은 Windows에 포함된 .NET Framework 컴파일러와 WinRT 메타데이터로 `build/SpotMusicWindows.exe`를 생성합니다. 다른 파일 이름으로 빌드하려면 `-OutputName 'SpotMusicWindows-1.2.2.exe'`를 전달합니다.
+
+`plugin.yml`의 버전을 올리고 `main`에 반영하면 GitHub Actions가 같은 버전의 릴리즈를 게시합니다. Windows 도우미 소스나 빌드 스크립트가 바뀌면 도우미도 함께 게시하고 위 다운로드 링크를 갱신합니다.

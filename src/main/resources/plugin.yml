@@ -1,0 +1,22 @@
+name: SpotMusic
+version: '1.6.3'
+main: dev.spotmusic.SpotMusicPlugin
+api-version: '26.4.1'
+commands:
+  lyrics:
+    description: 가사 표시 및 설정
+    usage: /lyrics
+    permission: spotmusic.lyrics
+permissions:
+  spotmusic.lyrics:
+    default: true
+  spotmusic.contact:
+    default: op
+  spotmusic.setup:
+    description: 최초 설치 시 SpotMusic 시작 가이드 알림 받기
+    default: op
+  spotmusic.reload:
+    description: SpotMusic 설정 파일 다시 불러오기
+    default: op
+  spotmusic.ai-key:
+    default: op

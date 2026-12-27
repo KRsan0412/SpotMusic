@@ -1,0 +1,94 @@
+name: Publish SpotMusic
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: spotmusic-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Read release version
+        id: version
+        shell: pwsh
+        run: |
+          $descriptor = Get-Content src/main/resources/plugin.yml -Raw
+          if ($descriptor -notmatch '(?m)^version:[ \t]*[''"]?(\d+\.\d+\.\d+)[''"]?[ \t]*\r?$') {
+              throw 'Expected a release version in plugin.yml.'
+          }
+          $version = $Matches[1]
+          "number=$version" >> $env:GITHUB_OUTPUT
+          $published = gh release list --limit 100 --json tagName,isDraft | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list releases.' }
+          $existing = $published | Where-Object tagName -eq "v$version"
+          if ($existing.isDraft) { throw "A draft for v$version already exists." }
+          if (-not $existing) { 'publish=true' >> $env:GITHUB_OUTPUT }
+
+      - uses: actions/setup-java@v5
+        if: steps.version.outputs.publish == 'true'
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Download pinned Paper and build plugin
+        if: steps.version.outputs.publish == 'true'
+        shell: pwsh
+        run: |
+          $paperJar = Join-Path $env:RUNNER_TEMP 'paper-26.4.1-90.jar'
+          $expectedHash = '4FE63C65668D856C61FB827BDEAAAD4388B3EF42A5EE7BE0B49BF7AEBE0DC52D'
+          Invoke-WebRequest -Uri 'https://fill-data.papermc.io/v1/objects/4fe63c65668d856c61fb827bdeaaad4388b3ef42a5ee7be0b49bf7aebe0dc52d/paper-26.4.1-90.jar' `
+              -UserAgent "SpotMusic release workflow (https://github.com/$env:GITHUB_REPOSITORY)" -OutFile $paperJar
+          if ((Get-FileHash -LiteralPath $paperJar -Algorithm SHA256).Hash -ne $expectedHash) {
+              throw 'Unexpected Paper JAR checksum.'
+          }
+          ./build.ps1 -PaperJar $paperJar
+
+      - name: Publish release assets
+        if: steps.version.outputs.publish == 'true'
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          $version = $env:RELEASE_VERSION
+          $assets = @("build/SpotMusic-$version.jar")
+          $helperSources = Get-FileHash companion/SpotMusicWindows.cs,build-windows.ps1 -Algorithm SHA256
+          $helperFingerprint = ($helperSources.Hash -join '-').ToLowerInvariant()
+          $marker = "<!-- windows-source:$helperFingerprint -->"
+          $releases = gh release list --limit 100 --json tagName,isDraft,isLatest | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list releases.' }
+          $previous = $releases | Where-Object { $_.isLatest -and $_.tagName -ne 'windows-helper' }
+          $previousBody = ''
+          if ($previous) {
+              $previousBody = gh release view $previous.tagName --json body --jq '.body'
+              if ($LASTEXITCODE -ne 0) { throw 'Could not read the previous release.' }
+          }
+          if (($previousBody -join "`n") -notlike "*$marker*") {
+              ./build-windows.ps1 -OutputName 'SpotMusicWindows.exe'
+              $assets += 'build/SpotMusicWindows.exe'
+              $helperNotes = "Windows playback helper built for SpotMusic $version.`n`n$marker"
+              if ($releases | Where-Object tagName -eq 'windows-helper') {
+                  gh release upload windows-helper 'build/SpotMusicWindows.exe' --clobber
+                  if ($LASTEXITCODE -ne 0) { throw 'Could not update the Windows helper asset.' }
+                  gh release edit windows-helper --notes $helperNotes --latest=false
+              } else {
+                  gh release create windows-helper 'build/SpotMusicWindows.exe' --target $env:GITHUB_SHA `
+                      --title 'SpotMusic Windows 도우미' --notes $helperNotes --latest=false
+              }
+              if ($LASTEXITCODE -ne 0) { throw 'Could not publish the Windows helper release.' }
+          }
+          $notes = "Paper 플러그인 $version`n`n[최신 Windows 도우미](https://github.com/$env:GITHUB_REPOSITORY/releases/download/windows-helper/SpotMusicWindows.exe)`n`n$marker"
+          gh release create "v$version" @assets --target $env:GITHUB_SHA --title "SpotMusic $version" --notes $notes --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Could not publish the plugin release.' }
