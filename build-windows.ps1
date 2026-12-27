@@ -6,6 +6,7 @@ $compiler = Join-Path $framework 'csc.exe'
 $metadata = Join-Path $env:WINDIR 'System32/WinMetadata'
 $references = @(
     (Join-Path $framework 'System.Net.Http.dll'),
+    (Join-Path $framework 'System.Security.dll'),
     (Join-Path $framework 'System.Web.Extensions.dll'),
     (Join-Path $framework 'System.Runtime.WindowsRuntime.dll'),
     (Join-Path $framework 'System.Runtime.InteropServices.WindowsRuntime.dll'),
@@ -16,6 +17,7 @@ $references = @(
 $build = New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot 'build') -Force
 $output = Join-Path $build.FullName $OutputName
 $referenceOptions = $references | ForEach-Object { "/reference:$_" }
-& $compiler /nologo /target:exe /optimize+ /langversion:5 "/out:$output" @referenceOptions (Join-Path $PSScriptRoot 'companion/SpotMusicWindows.cs')
+$sources = Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'companion') -Filter '*.cs' -File | Sort-Object Name
+& $compiler /nologo /target:exe /optimize+ /langversion:5 "/out:$output" @referenceOptions @($sources.FullName)
 if ($LASTEXITCODE -ne 0) { throw 'Windows companion compilation failed.' }
 Get-Item -LiteralPath $output

@@ -8,7 +8,7 @@ Paper 26.4.1용 가사 표시 플러그인입니다. 현재 곡명은 닉네임 
 
 ## 설치
 
-1. Java 25로 실행하는 Paper 서버의 `plugins` 폴더에 `build/SpotMusic-<버전>.jar`를 복사하고 서버를 시작합니다. 업데이트할 때는 이전 SpotMusic JAR를 교체합니다.
+1. [릴리즈](https://github.com/KRsan0412/SpotMusic/releases/latest)에서 SpotMusic JAR를 다운로드해 Java 25로 실행하는 Paper 서버의 `plugins` 폴더에 넣고 서버를 시작합니다. 업데이트할 때는 이전 SpotMusic JAR를 교체합니다.
 2. 게임에서 `/lyrics demo`로 내장 데모를 재생합니다. `/lyrics`에서 표시 위치와 크기를 조절할 수 있습니다.
 3. Minecraft 서버 링크에 **웹사이트(Website)** 주소가 있으면 LRCLIB 조회에 자동으로 사용됩니다. 웹사이트가 없으면 OP 계정으로 `/lyrics contact <운영자 이메일 또는 프로젝트 웹사이트 주소>`를 한 번 실행하세요. 서버 콘솔에서는 `/`를 빼고 입력합니다. 값은 `plugins/SpotMusic/config.yml`에 저장되고 가사 조회에 즉시 적용됩니다.
 
@@ -20,12 +20,12 @@ Paper 26.4.1용 가사 표시 플러그인입니다. 현재 곡명은 닉네임 
 
 ## Windows 자동 싱크
 
-1. 음악이 재생되는 Windows 10(1809 이상) 또는 11 PC에서 `build/SpotMusicWindows-1.2.2.exe`를 엽니다.
+1. 음악이 재생되는 Windows 10(1809 이상) 또는 11 PC에서 위 링크로 다운로드한 Windows 도우미 파일을 엽니다.
 2. Minecraft에서 `/lyrics link`를 입력하고 채팅의 **Windows 연결 코드 복사**를 클릭합니다. 3분 안에 도우미 창에 붙여 넣고 Enter를 누릅니다.
 3. 도우미를 열어 둔 상태에서 Spotify 데스크톱 앱이나 브라우저의 음악을 재생합니다. Windows가 곡 정보와 타임라인을 제공하면 SpotMusic은 재생, 일시정지, 곡 변경, 재생 위치 이동을 따라갑니다. Windows가 타임라인을 주지 않는 플레이어는 곡명 표시만 지원합니다. [Windows 미디어 세션 API](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)
 4. `/lyrics unlink`로 언제든 연결을 끊습니다. Minecraft에서 나가거나 서버가 재시작되면 Windows 도우미가 새 코드를 입력할 수 있는 화면으로 돌아옵니다. 같은 창에 새 `/lyrics link` 코드를 붙여 넣으세요. 잠깐 연결이 불안정할 때는 먼저 자동으로 다시 시도합니다.
 
-기본적으로 Windows가 현재 재생 대상으로 선택한 앱을 따릅니다. PowerShell에서 `./build/SpotMusicWindows-1.2.2.exe --source=Spotify`로 실행하면 이름에 `Spotify`가 들어가는 미디어 세션을 사용합니다. 웹 플레이어는 브라우저 이름으로 노출될 수 있으므로 기본 모드로 실행하세요. `--check`는 Windows의 재생 위치 제공 여부를 로컬에서 확인합니다. `--diagnose https://서버주소:8443`은 연결 코드 없이 도우미에서 HTTPS 브리지에 접근할 수 있는지 검사합니다.
+기본적으로 Windows가 현재 재생 대상으로 선택한 앱을 따릅니다. 도우미가 있는 폴더의 PowerShell에서 `.\SpotMusicWindows.exe --source=Spotify`로 실행하면 이름에 `Spotify`가 들어가는 미디어 세션을 사용합니다. 웹 플레이어는 브라우저 이름으로 노출될 수 있으므로 기본 모드로 실행하세요. `--check`는 Windows의 재생 위치 제공 여부를 로컬에서 확인합니다. `--diagnose https://서버주소:8443`은 연결 코드 없이 도우미에서 HTTPS 브리지에 접근할 수 있는지 검사합니다.
 
 기본 연결 주소는 `http://127.0.0.1:8765`로, Paper와 도우미가 같은 PC에 있을 때 사용할 수 있습니다. 다른 PC에서는 도우미가 접속할 수 있는 HTTPS 주소가 필요합니다. SpotMusic은 로컬 HTTP 서버를 시작하고 설정된 HTTPS 주소를 연결 코드에 넣습니다. HTTPS 주소를 만드는 데 필요한 DNS, 인증서, 공유기 설정은 서버 운영 환경에서 구성합니다.
 
@@ -99,6 +99,7 @@ playback-bridge:
 - **가사 배치**에서 **고정**, **시야 따라가기**, **주변**을 전환합니다. 고정은 보는 방향의 중앙 아래, 시야 따라가기는 바라보는 쪽 앞에서 움직이는 가사, 주변은 캐릭터 몸 방향을 기준으로 옆과 뒤에 떠다니는 가사를 표시합니다. 이전 버전의 배치는 새 이름에 맞춰 이어집니다.
 - **다른 플레이어에게 내 가사 공개**를 켜면 다른 플레이어들에게 가사가 표시됩니다. 기본값은 꺼짐이며, **내 가사 표시**와 **머리 위 곡명 공개**는 각각 설정할 수 있습니다.
 - **보스바에 곡명 표시**는 재생 중인 `아티스트 - 곡 제목`을 내 화면 위에 띄웁니다. 기본값은 켜짐이며, 싱크 가사를 찾지 못한 곡도 표시합니다. 일시정지하거나 재생을 종료하면 사라집니다.
+- **가사 색상**에서 기본 가사, 단어별 싱크 강조, 발음, 번역의 색을 따로 바꿀 수 있습니다. 색상 팔레트와 `#RRGGBB` 직접 입력, 항목별 기본값 초기화를 지원합니다.
 - **가사 제공자 우선순위** 상자에서 옮길 제공자 아이템을 클릭한 뒤 원하는 위치의 아이템을 클릭합니다. 두 위치가 바뀌고 왼쪽부터 조회합니다. 우선 제공자에서 싱크를 찾지 못하면 다음 제공자를 시도합니다. Open Lyrics는 LRCMux의 Lyricsfile API를 이용합니다. [LRCMux API](https://lrcmux.dev/docs)
 - lrc.red는 웹사이트와 이메일을 요청에 포함합니다. Minecraft 서버 링크의 웹사이트와 `lrclib.contact`의 이메일을 자동으로 조합할 수 있습니다. OP가 `/lyrics lrcred <HTTPS 웹사이트 주소> <이메일>`을 사용하여 두 값을 직접 등록할 수도 있습니다. [lrc.red API](https://lrc.red/api)
 
@@ -107,15 +108,23 @@ playback-bridge:
 `/lyrics` → **AI 가사**에서 OpenAI 또는 Google Gemini를 선택합니다. OP는 **API 키 사용 방식**에서 서버 전체에 적용할 방식을 바꿀 수 있습니다. `config.yml`의 `ai.key-mode`에서도 설정할 수 있습니다.
 
 - **운영자 공용** (`shared`, 기본값)은 OP가 등록한 제공자별 키를 함께 사용합니다. 서버의 `OPENAI_API_KEY`나 `GEMINI_API_KEY` 환경 변수로 공용 키를 제공하면 게임에서 입력하거나 플러그인 파일에 저장할 필요가 없습니다. 게임에서 입력한 공용 키가 있으면 그 값을 먼저 사용합니다.
-- **플레이어별** (`personal`)은 자신의 **내 API 키**에서 등록한 키로만 요청합니다. 해당 제공자의 개인 키가 없으면 AI 요청을 보내지 않습니다. 사용 방식을 바꿔도 각 모드에 등록했던 키는 보관됩니다.
+- **플레이어별** (`personal`)은 각 플레이어의 Windows 도우미가 OpenAI 또는 Gemini에 직접 요청합니다. 개인 키는 플레이어 PC의 `%LOCALAPPDATA%\SpotMusic\keys`에 Windows 계정으로 암호화해 저장하며 Paper 서버로 전송하지 않습니다. 도우미와 Paper 사이에는 **HTTPS**로 가사 조각과 번역 결과를 주고받습니다. 키는 등록한 서버 주소에만 사용됩니다. 해당 서버에서 개인 키 사용을 허용하면 가사 번역이 본인 AI 계정의 사용량에 포함됩니다. [Windows 데이터 보호](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata)
 
-게임에서 입력한 키는 서버 플러그인 폴더의 `plugins/SpotMusic/ai-keys.yml`에 AES-GCM으로 암호화해 저장합니다. 이전 버전의 평문 공용 키는 처음 불러올 때 암호화된 형식으로 바뀝니다. 암호화에 쓰는 마스터 키는 기본적으로 같은 폴더의 `ai-master.key`에 생성됩니다. 두 파일을 함께 읽을 수 있으면 복호화할 수 있으므로 따로 보관하려면 첫 키 저장 전에 서버 환경 변수 `SPOTMUSIC_AI_MASTER_KEY`에 Base64로 인코딩한 무작위 32바이트 키를 설정하세요. 이미 저장된 키가 있다면 기존 `ai-master.key`의 값을 그대로 사용해야 복호화할 수 있습니다. [Java 암호화 가이드](https://docs.oracle.com/en/java/javase/26/security/java-cryptography-architecture-jca-reference-guide.html)
+**개인 키 등록**은 먼저 HTTPS 주소로 최신 Windows 도우미를 연결한 뒤 `/lyrics` → **AI 가사** → **내 API 키**를 클릭합니다. 표시된 명령을 클릭해 복사하고 도우미 파일이 있는 폴더의 PowerShell에서 실행합니다. 키 입력은 터미널에 표시되지 않습니다.
+
+```powershell
+.\SpotMusicWindows.exe --set-key openai https://서버주소:8443
+```
+
+Gemini 키는 `openai` 대신 `gemini`를 지정합니다. 키를 저장한 뒤 도우미를 다시 실행하고 `/lyrics link`로 연결한 다음 원하는 번역·발음을 켭니다. 키를 삭제하려면 같은 주소와 제공자로 `--clear-key`를 실행합니다. 이전 버전에서 게임 안에 입력한 개인 키는 자동으로 PC에 옮겨지지 않습니다. 기존 개인 키는 제공자에서 폐기하고 새 키를 발급받으세요. 운영자는 남아 있는 암호문을 지우려면 서버를 중지한 뒤 `ai-keys.yml`의 `keys.players` 항목을 삭제할 수 있습니다.
+
+**공용 키**를 게임에서 입력하면 서버 플러그인 폴더의 `plugins/SpotMusic/ai-keys.yml`에 AES-GCM으로 암호화해 저장합니다. 마스터 키는 기본적으로 같은 폴더의 `ai-master.key`에 생성됩니다. 두 파일을 읽을 수 있는 운영자는 공용 키를 복호화할 수 있습니다. 마스터 키를 파일 밖에 보관하려면 서버 환경 변수 `SPOTMUSIC_AI_MASTER_KEY`에 Base64로 인코딩한 32바이트 키를 설정하세요. 기존 암호문에 적용하려면 현재 `ai-master.key`와 동일한 값이 필요합니다.
 
 **AI 모델 선택**에는 현재 사용하는 API 키로 조회한 목록 중 가사 번역에 사용할 수 있는 텍스트 출력 모델만 표시합니다. 책 아이템을 눌러 선택하면 플레이어별·제공자별로 저장되며, **서버 기본 모델**로 돌아갈 수 있습니다. 서버 기본값은 `config.yml`의 `ai.openai-model`과 `ai.gemini-model`에서 바꿀 수 있습니다. [OpenAI 모델 목록 API](https://developers.openai.com/api/reference/resources/models/methods/list) · [Gemini 모델 목록 API](https://aistudio.google.com/api-reference/models/list-models)
 
 **가사 원문 언어**는 기본값이 자동 감지이며 직접 지정할 수 있습니다. **번역 도착어**는 한국어가 기본값이고 같은 메뉴에서 바꿀 수 있습니다. 발음은 원래 소리를 한글로 적고 번역은 선택한 도착어로 표시합니다. 성공, 실패, 원문과 도착어가 같아서 생략한 경우는 해당 플레이어의 채팅에만 알려줍니다. **AI 다시 요청**은 현재 가사 구간을 다시 확인합니다.
 
-**AI 연결 테스트**는 가사 대신 짧은 테스트 문장으로 현재 API 키와 모델을 확인합니다. Gemini 기본 모델의 Interactions 요청이 HTTP 503을 받으면 서버의 `Retry-After`를 지킨 뒤 같은 키로 Flash 모델의 `generateContent` 경로를 시도합니다. 대체 모델은 `ai.gemini-fallback-model`에서 바꿀 수 있고, 값을 비우면 대체 요청 없이 재시도합니다. 콘솔에서 모델, API 경로, HTTP 상태, 제공자 오류 코드를 확인할 수 있습니다. [Gemini 오류 안내](https://aistudio.google.com/docs/api-errors)
+**AI 연결 테스트**는 가사 대신 짧은 테스트 문장으로 현재 API 키와 모델을 확인합니다. 공용 모드에서 Gemini 기본 모델의 Interactions 요청이 HTTP 503을 받으면 서버의 `Retry-After`를 지킨 뒤 Flash 모델의 `generateContent` 경로를 시도합니다. 공용 모드의 대체 모델은 `ai.gemini-fallback-model`에서 바꿀 수 있습니다. 개인 모드의 도우미는 Gemini의 `generateContent` 경로를 사용합니다. [Gemini 오류 안내](https://aistudio.google.com/docs/api-errors)
 
-번역 도착어가 한국어라면 한글로만 된 구간의 번역 요청을 생략합니다. 한 줄에 한글과 외국어가 섞이면 외국어 부분만 번역하고 한글은 그대로 표시합니다. 한글 발음 표기도 외국어 부분에만 적용됩니다. 플러그인은 AI 응답을 원래 타임라인의 각 줄 아래에 표시합니다. 재생을 기다리게 하지 않으며, API 계정의 사용량이 발생할 수 있습니다.
+번역 도착어가 한국어라면 한글로만 된 구간의 번역 요청을 생략합니다. 한 줄에 한글과 외국어가 섞이면 외국어 부분만 번역하고 한글은 그대로 표시합니다. 한글 발음 표기도 외국어 부분에만 적용됩니다. AI 응답은 원래 타임라인의 각 줄 아래에 표시됩니다. API 계정의 사용량이 발생할 수 있습니다.
 

@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.configuration.ConfigurationSection;
 
 final class PlayerPreferences {
@@ -37,6 +38,7 @@ final class PlayerPreferences {
     List<LyricProvider> providers = List.of(LyricProvider.values());
     private final Map<String, Integer> trackOffsets = new HashMap<>();
     private final Map<AiLyrics.Engine, AiModelCatalog.Choice> aiModels = new EnumMap<>(AiLyrics.Engine.class);
+    private final Map<LyricColor, TextColor> lyricColors = new EnumMap<>(LyricColor.class);
 
     PlayerPreferences(ConfigurationSection source) {
         if (source == null) return;
@@ -58,6 +60,10 @@ final class PlayerPreferences {
         targetLanguage = LyricLanguage.read(source.getString("target-language", ""), LyricLanguage.KO);
         if (targetLanguage == LyricLanguage.AUTO) targetLanguage = LyricLanguage.KO;
         providers = LyricProvider.order(source.getStringList("provider-order"));
+        for (var role : LyricColor.values()) {
+            TextColor color = TextColor.fromHexString(source.getString(role.path(), ""));
+            if (color != null) lyricColors.put(role, color);
+        }
         for (var provider : AiLyrics.Engine.values()) {
             String path = "ai-models." + provider.id();
             String id = source.getString(path + ".id", "");
@@ -75,6 +81,15 @@ final class PlayerPreferences {
 
     int trackOffset(String key) {
         return trackOffsets.getOrDefault(key, 0);
+    }
+
+    TextColor color(LyricColor role) { return color(role, role.standard); }
+
+    TextColor color(LyricColor role, TextColor fallback) { return lyricColors.getOrDefault(role, fallback); }
+
+    void setColor(LyricColor role, TextColor color) {
+        if (color == null) lyricColors.remove(role);
+        else lyricColors.put(role, color);
     }
 
     AiModelCatalog.Choice aiModel(AiLyrics.Engine provider) {
@@ -107,6 +122,7 @@ final class PlayerPreferences {
         target.set("source-language", sourceLanguage.tag);
         target.set("target-language", targetLanguage.tag);
         target.set("provider-order", providers.stream().map(Enum::name).toList());
+        lyricColors.forEach((role, color) -> target.set(role.path(), color.asHexString()));
         for (var entry : aiModels.entrySet()) {
             String path = "ai-models." + entry.getKey().id();
             target.set(path + ".id", entry.getValue().id());

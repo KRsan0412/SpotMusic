@@ -30,7 +30,14 @@ internal static class SpotMusicWindows
         if (args.Contains("--help"))
         {
             Console.WriteLine("SpotMusicWindows.exe [--source=Spotify] [--check] [--diagnose https://SERVER]");
+            Console.WriteLine("SpotMusicWindows.exe --set-key|--clear-key openai|gemini https://SERVER");
             return 0;
+        }
+        if (args.Length == 3 && (args[0] == "--set-key" || args[0] == "--clear-key"))
+        {
+            Uri origin;
+            if (!ReadOrigin(args[2], out origin)) { Console.WriteLine("Enter only the HTTPS server URL."); return 1; }
+            return PersonalAi.Configure(args[1], origin, args[0] == "--clear-key");
         }
         if (args.Length == 2 && args[0] == "--diagnose")
             return Diagnose(args[1]).GetAwaiter().GetResult();
@@ -77,7 +84,7 @@ internal static class SpotMusicWindows
         Console.WriteLine("Use /lyrics link in Minecraft and click the private message to copy the connection code.");
         Console.WriteLine("The client sends the current track and playback position to the server you pair with.");
         using (var handler = new HttpClientHandler { AllowAutoRedirect = false })
-        using (var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) })
+        using (var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5), MaxResponseContentBufferSize = 128000 })
         {
             await RunConnections(http, () => ReadPlayback(manager, source), cancellation);
         }
@@ -129,11 +136,13 @@ internal static class SpotMusicWindows
                 continue;
             }
             Console.WriteLine("Connected to " + endpoint.Authority + ". Keep this window open while playing Minecraft.");
-            await StreamPlayback(http, endpoint, token, readPlayback, cancellation);
+            using (var personal = new PersonalAi(endpoint))
+                await StreamPlayback(http, endpoint, token, readPlayback, personal, cancellation);
         }
     }
 
-    private static async Task StreamPlayback(HttpClient http, Uri endpoint, string token, Func<Task<MediaSample>> readPlayback, CancellationToken cancellation)
+    private static async Task StreamPlayback(HttpClient http, Uri endpoint, string token, Func<Task<MediaSample>> readPlayback,
+        PersonalAi personal, CancellationToken cancellation)
     {
         string lastStatus = "";
         var connectionFailure = new Stopwatch();
@@ -150,7 +159,9 @@ internal static class SpotMusicWindows
             }
             try
             {
-                using (var response = await Send(http, endpoint, "playback", token, sample.ToJson(), cancellation))
+                var payload = sample.ToPayload();
+                personal.Attach(payload);
+                using (var response = await Send(http, endpoint, "playback", token, Json.Serialize(payload), cancellation))
                 {
                     if (response.StatusCode == HttpStatusCode.Unauthorized)
                     {
@@ -158,6 +169,8 @@ internal static class SpotMusicWindows
                         return;
                     }
                     response.EnsureSuccessStatusCode();
+                    string body = response.StatusCode == HttpStatusCode.NoContent ? "" : await response.Content.ReadAsStringAsync();
+                    personal.Accept(body, payload.ContainsKey("aiReply"), cancellation);
                 }
                 connectionFailure.Reset();
                 if (sample.Title.Length == 0) status = "Waiting for a Windows media player.";
@@ -346,10 +359,10 @@ internal static class SpotMusicWindows
         public long Position;
         public long Duration;
 
-        public string ToJson()
+        public Dictionary<string, object> ToPayload()
         {
-            return Json.Serialize(new { title = Title, artist = Artist, album = Album, playing = Playing, timed = Timed,
-                positionMs = Position, durationMs = Duration });
+            return new Dictionary<string, object> { { "title", Title }, { "artist", Artist }, { "album", Album },
+                { "playing", Playing }, { "timed", Timed }, { "positionMs", Position }, { "durationMs", Duration } };
         }
     }
 }

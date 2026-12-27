@@ -13,7 +13,6 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
@@ -28,6 +27,7 @@ final class AiKeyStore {
     private final Path masterFile;
     private final String environmentMaster;
     private Map<String, String> values = Map.of();
+    private final Map<String, String> legacyPersonal = new HashMap<>();
     private SecretKeySpec master;
 
     private AiKeyStore(Path directory, String environmentMaster) {
@@ -54,12 +54,13 @@ final class AiKeyStore {
                 if (entry.getValue() instanceof org.bukkit.configuration.ConfigurationSection) continue;
                 if (!entry.getKey().matches("(?:shared|players\\.[0-9a-f-]{36})\\.(?:openai|gemini)")
                     || !(entry.getValue() instanceof String encoded)) throw new IOException("Invalid AI key store entry");
-                loaded.put(entry.getKey(), store.decrypt(entry.getKey(), encoded));
+                if (entry.getKey().startsWith("players.")) store.legacyPersonal.put(entry.getKey(), encoded);
+                else loaded.put(entry.getKey(), store.decrypt(entry.getKey(), encoded));
             }
         } else {
             for (AiLyrics.Engine engine : AiLyrics.Engine.values()) {
                 String legacy = document.getString(engine.id(), "").strip();
-                if (!legacy.isEmpty()) loaded.put(slot(null, engine), legacy);
+                if (!legacy.isEmpty()) loaded.put(slot(engine), legacy);
             }
             if (!loaded.isEmpty()) store.save(loaded);
         }
@@ -67,13 +68,13 @@ final class AiKeyStore {
         return store;
     }
 
-    String get(UUID player, AiLyrics.Engine engine) {
-        return values.getOrDefault(slot(player, engine), "");
+    String get(AiLyrics.Engine engine) {
+        return values.getOrDefault(slot(engine), "");
     }
 
-    void set(UUID player, AiLyrics.Engine engine, String apiKey) throws IOException {
-        String path = slot(player, engine);
-        if (get(player, engine).equals(apiKey)) return;
+    void set(AiLyrics.Engine engine, String apiKey) throws IOException {
+        String path = slot(engine);
+        if (get(engine).equals(apiKey)) return;
         var next = new HashMap<>(values);
         if (apiKey.isEmpty()) next.remove(path);
         else next.put(path, apiKey);
@@ -81,14 +82,15 @@ final class AiKeyStore {
         values = Map.copyOf(next);
     }
 
-    private static String slot(UUID player, AiLyrics.Engine engine) {
-        return (player == null ? "shared" : "players." + player) + "." + engine.id();
+    private static String slot(AiLyrics.Engine engine) {
+        return "shared." + engine.id();
     }
 
     private void save(Map<String, String> next) throws IOException {
         var document = new YamlConfiguration();
         document.set("format", 1);
         var keys = document.createSection("keys");
+        legacyPersonal.forEach(keys::set);
         for (var entry : next.entrySet()) keys.set(entry.getKey(), encrypt(entry.getKey(), entry.getValue()));
         SpotMusicPlugin.saveYaml(document, file);
     }

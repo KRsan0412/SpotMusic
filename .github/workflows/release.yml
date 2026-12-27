@@ -64,7 +64,8 @@ jobs:
         run: |
           $version = $env:RELEASE_VERSION
           $assets = @("build/SpotMusic-$version.jar")
-          $helperSources = Get-FileHash companion/SpotMusicWindows.cs,build-windows.ps1 -Algorithm SHA256
+          $helperFiles = (Get-ChildItem companion -Filter '*.cs' -File | Sort-Object Name).FullName
+          $helperSources = Get-FileHash -LiteralPath (@($helperFiles) + 'build-windows.ps1') -Algorithm SHA256
           $helperFingerprint = ($helperSources.Hash -join '-').ToLowerInvariant()
           $marker = "<!-- windows-source:$helperFingerprint -->"
           $releases = gh release list --limit 100 --json tagName,isDraft,isLatest | ConvertFrom-Json

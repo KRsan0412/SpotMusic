@@ -59,7 +59,8 @@ final class LyricsOptions implements InventoryHolder {
             inventory.setItem(12, LyricsMenu.icon(Material.BOOKSHELF, "AI 모델 선택", plugin.activeAiModel(player), "텍스트 모델 목록 열기"));
             inventory.setItem(14, LyricsMenu.icon(Material.TRIPWIRE_HOOK, plugin.personalAiKeys() ? "내 API 키" : "공용 API 키",
                 plugin.hasAiKey(player, preferences.engine) ? "설정됨" : "미설정",
-                plugin.canEditAiKey(player) ? "클릭하여 설정" : "운영자가 관리합니다"));
+                plugin.personalAiKeys() ? "클릭하여 Windows 도우미 설정 방법 보기"
+                    : plugin.canEditAiKey(player) ? "클릭하여 설정" : "운영자가 관리합니다"));
             inventory.setItem(16, LyricsMenu.icon(Material.LEVER, "API 키 사용 방식", plugin.personalAiKeys() ? "플레이어별" : "운영자 공용",
                 plugin.canManageAiKeys(player) ? "클릭하여 서버 설정 변경" : "운영자가 관리합니다"));
             inventory.setItem(19, LyricsMenu.icon(Material.FEATHER, "한국어 발음", preferences.pronunciation ? "켜짐" : "꺼짐"));

@@ -52,6 +52,7 @@ final class LyricsMenu implements InventoryHolder {
             playing ? "일시정지" : "가사 타이머 시작", playback == null ? "곡을 먼저 불러오세요" : playback.track.label(),
             "우클릭: 정지 및 처음으로"));
         inventory.setItem(40, icon(Material.BOOK, "가사 불러오기", "/lyrics find 제목 [| 가수]", "/lyrics local 파일ID", "/lyrics demo"));
+        inventory.setItem(44, icon(Material.PAINTING, "가사 색상", "기본 가사 · 싱크 강조 · 발음 · 번역"));
     }
 
     void click(InventoryClickEvent event, SpotMusicPlugin plugin, Player player) {
@@ -116,6 +117,10 @@ final class LyricsMenu implements InventoryHolder {
             }
             case 40 -> {
                 if (!reset) plugin.help(player);
+                return;
+            }
+            case 44 -> {
+                if (!reset) plugin.openLyricColors(player, null);
                 return;
             }
             default -> { return; }

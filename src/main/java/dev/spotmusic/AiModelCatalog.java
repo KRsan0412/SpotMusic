@@ -50,6 +50,16 @@ final class AiModelCatalog implements AutoCloseable {
         return fetchPage(engine, key, "", new LinkedHashMap<>(), new HashSet<>());
     }
 
+    CompletableFuture<List<Model>> fetchLocal(PlaybackBridge bridge, java.util.UUID player, AiLyrics.Engine engine) {
+        return bridge.localAi(player, engine, Map.of("kind", "models", "engine", engine.id())).thenCompose(reply -> {
+            try {
+                return CompletableFuture.completedFuture(readPage(engine, AiLyrics.localResult(reply)).models());
+            } catch (ParseException | AiLyrics.Failure error) {
+                return CompletableFuture.failedFuture(error);
+            }
+        });
+    }
+
     private CompletableFuture<List<Model>> fetchPage(AiLyrics.Engine engine, String key, String cursor,
                                                       Map<String, Model> models, Set<String> visited) {
         if (!visited.add(cursor)) return CompletableFuture.failedFuture(new AiLyrics.Failure("모델 API가 동일한 페이지를 반복해서 반환했습니다.", false));

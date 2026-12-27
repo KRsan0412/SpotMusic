@@ -22,7 +22,6 @@ import org.joml.Vector3f;
 
 final class FloatingLyrics {
     private static final Component EMPTY = Component.empty();
-    private static final TextColor ACTIVE_WORD = TextColor.color(0xE6A2FF);
 
     private final Plugin plugin;
     private final Slot title = new Slot();
@@ -85,7 +84,7 @@ final class FloatingLyrics {
             }
         }
         Component activeText = active == null || LyricsTrack.isInstrumental(active.text()) ? Component.text("...", NamedTextColor.GRAY)
-            : withCaption(highlight(active, position), captions.get(active.text()), preferences);
+            : withCaption(highlight(active, position, preferences), captions.get(active.text()), preferences);
         if (playback.track.provider() == LyricProvider.LRC_RED) {
             activeText = activeText.append(Component.newline()).append(Component.text("lrc.red", NamedTextColor.DARK_GRAY));
         }
@@ -93,7 +92,7 @@ final class FloatingLyrics {
         if (upcoming < playback.track.lines().size()) {
             LyricsTrack.Line preview = playback.track.lines().get(upcoming);
             if (preview.start() - position <= 3_500 && !LyricsTrack.isInstrumental(preview.text())) {
-                previewText = Component.text(preview.text(), NamedTextColor.GRAY);
+                previewText = Component.text(preview.text(), preferences.color(LyricColor.MAIN, NamedTextColor.GRAY));
             }
         }
 
@@ -136,7 +135,7 @@ final class FloatingLyrics {
             LyricsTrack.Line previous = playback.track.lines().get(activeIndex - 1);
             if (!LyricsTrack.isInstrumental(previous.text()) && active.start() - previous.end() <= 550) {
                 double fade = trailAge / 950.0;
-                Component afterimage = Component.text(previous.text(), NamedTextColor.LIGHT_PURPLE);
+                Component afterimage = Component.text(previous.text(), preferences.color(LyricColor.MAIN, NamedTextColor.LIGHT_PURPLE));
                 place(trail, base, afterimage, scale * (float) (0.76 - 0.12 * fade), distance,
                     angle - side * ((around ? 2.52 : 0.43) + 0.18 * fade), eye + 0.52 + 0.42 * fade + bob,
                     (int) (145 - 130 * fade), lyricAudience);
@@ -166,10 +165,10 @@ final class FloatingLyrics {
     private static Component withCaption(Component original, AiLyrics.Caption caption, PlayerPreferences preferences) {
         if (caption == null) return original;
         if (preferences.pronunciation && !caption.pronunciation().isBlank()) {
-            original = original.append(Component.newline()).append(Component.text(caption.pronunciation(), NamedTextColor.AQUA));
+            original = original.append(Component.newline()).append(Component.text(caption.pronunciation(), preferences.color(LyricColor.PRONUNCIATION)));
         }
         if (preferences.translation && !caption.translation().isBlank()) {
-            original = original.append(Component.newline()).append(Component.text(caption.translation(), NamedTextColor.GRAY));
+            original = original.append(Component.newline()).append(Component.text(caption.translation(), preferences.color(LyricColor.TRANSLATION)));
         }
         return original;
     }
@@ -206,14 +205,17 @@ final class FloatingLyrics {
         trail.remove();
     }
 
-    private static Component highlight(LyricsTrack.Line line, long position) {
-        if (line.words().isEmpty()) return Component.text(line.text(), NamedTextColor.WHITE);
+    private static Component highlight(LyricsTrack.Line line, long position, PlayerPreferences preferences) {
+        TextColor main = preferences.color(LyricColor.MAIN);
+        if (line.words().isEmpty()) return Component.text(line.text(), main);
+        TextColor active = preferences.color(LyricColor.SYNC);
+        TextColor elapsed = preferences.color(LyricColor.SYNC, NamedTextColor.AQUA);
         var text = Component.text();
         for (int index = 0; index < line.words().size(); index++) {
             LyricsTrack.Word word = line.words().get(index);
             long following = index + 1 < line.words().size() ? line.words().get(index + 1).start() : line.end();
             long end = word.end() > word.start() ? word.end() : following;
-            TextColor color = position < word.start() ? NamedTextColor.WHITE : position < end ? ACTIVE_WORD : NamedTextColor.AQUA;
+            TextColor color = position < word.start() ? main : position < end ? active : elapsed;
             text.append(Component.text(word.text(), color));
         }
         return text.build();

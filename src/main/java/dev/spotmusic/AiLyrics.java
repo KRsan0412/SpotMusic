@@ -122,9 +122,41 @@ final class AiLyrics implements AutoCloseable {
     }
 
     CompletableFuture<Result> check(Options options, long revision, UUID credentialOwner, String key) {
-        var probe = new Options(options.engine(), options.model(), options.fallbackModel(), options.generateContent(),
-            LyricLanguage.EN, LyricLanguage.KO, false, true);
+        var probe = probeOptions(options);
         return request(new Batch(probe, revision, credentialOwner, List.of("The blue light is on.")), key, false);
+    }
+
+    static Options probeOptions(Options options) {
+        return new Options(options.engine(), options.model(), options.fallbackModel(), options.generateContent(),
+            LyricLanguage.EN, LyricLanguage.KO, false, true);
+    }
+
+    static CompletableFuture<Result> localRequest(PlaybackBridge bridge, UUID player, Options options, List<String> lines) {
+        var plan = LyricCaptionPlan.create(options, lines);
+        if (plan.requests().isEmpty()) return CompletableFuture.completedFuture(new Result(options.target().tag, Map.of(), options.model(), 0));
+        return bridge.localAi(player, options.engine(), Map.of("kind", "caption", "engine", options.engine().id(),
+            "model", options.model(), "source", options.source().tag, "target", options.target().tag, "rows", rows(plan)))
+            .thenCompose(reply -> {
+                try {
+                    String result = localResult(reply);
+                    return CompletableFuture.completedFuture(captions(plan, options.target(), options.model(), result));
+                } catch (Exception error) {
+                    return CompletableFuture.failedFuture(error);
+                }
+            });
+    }
+
+    static String localResult(Map<?, ?> reply) throws Failure {
+        if (reply.get("status") instanceof Number status && status.intValue() >= 400 && status.intValue() <= 599) {
+            throw responseFailure(status.intValue(), "", 0);
+        }
+        if (reply.get("result") instanceof String result && !result.isBlank()) return result;
+        throw switch (LyricsTrack.string(reply.get("error"))) {
+            case "key" -> new Failure("Windows 도우미에서 해당 제공자의 개인 키를 설정하세요.", false);
+            case "limit" -> new Failure("Windows 도우미의 개인 AI 요청 제한에 도달했습니다.", true, 429, 60_000);
+            case "transport" -> new Failure("Windows 도우미에서 AI 제공자에 연결하지 못했습니다.", true);
+            default -> new Failure("Windows 도우미가 사용할 수 있는 AI 응답을 반환하지 않았습니다.", false);
+        };
     }
 
     private synchronized CompletableFuture<Result> request(Batch batch, String key, boolean useCache) {
@@ -165,12 +197,7 @@ final class AiLyrics implements AutoCloseable {
             ? "detect from the supplied text" : options.source().tag) + ". Target language: " + options.target().tag
             + ". Translation: " + (options.translation() ? "enabled" : "disabled")
             + ". Hangul phonetic pronunciation of the original: " + (options.pronunciation() ? "enabled" : "disabled") + ".";
-        var rows = new ArrayList<Map<String, Object>>();
-        for (int i = 0; i < plan.requests().size(); i++) {
-            var fragment = plan.requests().get(i);
-            rows.add(Map.of("id", i, "text", fragment.text(), "pronounce", fragment.pronunciation(), "translate", fragment.translation()));
-        }
-        String input = JSONValue.toJSONString(rows);
+        String input = JSONValue.toJSONString(rows(plan));
         if (options.engine() == Engine.OPENAI) {
             return Map.of("model", options.model(), "instructions", instructions, "input", input, "store", false, "max_output_tokens", 8000,
                 "text", Map.of("format", Map.of("type", "json_schema", "name", "lyric_captions", "strict", true, "schema", SCHEMA)));
@@ -187,6 +214,15 @@ final class AiLyrics implements AutoCloseable {
         }
         return Map.of("model", options.model(), "system_instruction", instructions, "input", input, "store", false,
             "response_format", Map.of("type", "text", "mime_type", "application/json", "schema", SCHEMA), "generation_config", generation);
+    }
+
+    private static List<Map<String, Object>> rows(LyricCaptionPlan plan) {
+        var rows = new ArrayList<Map<String, Object>>();
+        for (int i = 0; i < plan.requests().size(); i++) {
+            var fragment = plan.requests().get(i);
+            rows.add(Map.of("id", i, "text", fragment.text(), "pronounce", fragment.pronunciation(), "translate", fragment.translation()));
+        }
+        return rows;
     }
 
     private Result translate(Batch batch, String key) throws Exception {

@@ -9,12 +9,15 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import org.json.simple.JSONValue;
 import org.json.simple.parser.JSONParser;
 import org.json.simple.parser.ParseException;
 
@@ -22,7 +25,8 @@ final class PlaybackBridge implements AutoCloseable {
     private static final String PREFIX = "/spotmusic/v1/";
     static final String PAIR_PATH = PREFIX + "pair";
     static final String PLAYBACK_PATH = PREFIX + "playback";
-    private static final int MAX_BODY = 4096;
+    private static final int MAX_BODY = 128_000;
+    private static final int MAX_AI_JOBS = 6;
     private static final int MAX_TIME = 7_200_000;
     private static final long CODE_LIFETIME = Duration.ofMinutes(3).toNanos();
     private static final long SAMPLE_LIFETIME = Duration.ofSeconds(7).toNanos();
@@ -35,6 +39,7 @@ final class PlaybackBridge implements AutoCloseable {
     private final HttpServer server;
     private final ThreadPoolExecutor executor;
     private URI publicUrl;
+    private long connectionSequence;
 
     record Sample(String title, String artist, String album, long positionMs, long durationMs,
                   boolean playing, boolean timed, long receivedNanos) {
@@ -47,14 +52,21 @@ final class PlaybackBridge implements AutoCloseable {
     }
 
     record State(Sample sample) {}
-    private record Invitation(UUID player, long expiresNanos) {}
+    private record Invitation(UUID player, URI origin, long expiresNanos) {}
+    private record AiJob(String id, Map<String, Object> request, CompletableFuture<Map<?, ?>> result) {}
 
     private static final class Connection {
         final String token;
+        final URI origin;
+        final long sequence;
+        final ArrayDeque<AiJob> jobs = new ArrayDeque<>();
+        Map<?, ?> localAi = Map.of();
         Sample sample;
 
-        Connection(String token) {
+        Connection(String token, URI origin, long sequence) {
             this.token = token;
+            this.origin = origin;
+            this.sequence = sequence;
         }
     }
 
@@ -93,8 +105,8 @@ final class PlaybackBridge implements AutoCloseable {
         long now = System.nanoTime();
         invitations.values().removeIf(invite -> invite.player().equals(player) || now - invite.expiresNanos() >= 0);
         String code = token(24);
-        invitations.put(code, new Invitation(player, now + CODE_LIFETIME));
         URI address = discoveredAddress == null ? publicUrl : discoveredAddress;
+        invitations.put(code, new Invitation(player, address, now + CODE_LIFETIME));
         return address.toASCIIString().replaceFirst("/$", "") + "|" + code;
     }
 
@@ -112,7 +124,49 @@ final class PlaybackBridge implements AutoCloseable {
     synchronized void disconnect(UUID player) {
         invitations.values().removeIf(invite -> invite.player().equals(player));
         Connection old = players.remove(player);
-        if (old != null) tokens.remove(old.token);
+        if (old != null) {
+            tokens.remove(old.token);
+            cancelJobs(old);
+        }
+    }
+
+    synchronized URI origin(UUID player) {
+        Connection connection = players.get(player);
+        return connection == null ? null : connection.origin;
+    }
+
+    synchronized boolean supportsLocalAi(UUID player, AiLyrics.Engine engine) {
+        return localAiConnection(player, engine) != 0;
+    }
+
+    synchronized long localAiConnection(UUID player, AiLyrics.Engine engine) {
+        Connection connection = players.get(player);
+        return connection != null && "https".equalsIgnoreCase(connection.origin.getScheme())
+            && connection.sample != null && System.nanoTime() - connection.sample.receivedNanos() < SAMPLE_LIFETIME
+            && Boolean.TRUE.equals(connection.localAi.get(engine.id())) ? connection.sequence : 0;
+    }
+
+    synchronized CompletableFuture<Map<?, ?>> localAi(UUID player, AiLyrics.Engine engine, Map<String, Object> request) {
+        if (!supportsLocalAi(player, engine)) {
+            return CompletableFuture.failedFuture(new AiLyrics.Failure("HTTPS로 연결된 Windows 도우미에 " + engine.label + " 개인 키를 설정하세요.", false));
+        }
+        Connection connection = players.get(player);
+        connection.jobs.removeIf(job -> job.result().isDone());
+        if (connection.jobs.size() >= MAX_AI_JOBS) {
+            return CompletableFuture.failedFuture(new AiLyrics.Failure("Windows 도우미의 AI 요청 대기열이 가득 찼습니다.", true));
+        }
+        var result = new CompletableFuture<Map<?, ?>>();
+        connection.jobs.add(new AiJob(token(24), request, result));
+        return result.orTimeout(90, TimeUnit.SECONDS);
+    }
+
+    synchronized void cancelLocalAi() {
+        players.values().forEach(PlaybackBridge::cancelJobs);
+    }
+
+    private static void cancelJobs(Connection connection) {
+        var error = new AiLyrics.Failure("Windows 도우미의 개인 AI 요청이 취소됐습니다.", true);
+        while (!connection.jobs.isEmpty()) connection.jobs.removeFirst().result().completeExceptionally(error);
     }
 
     private void pair(HttpExchange exchange) throws IOException {
@@ -133,7 +187,7 @@ final class PlaybackBridge implements AutoCloseable {
         Invitation invite = invitations.remove(code);
         if (invite == null || System.nanoTime() - invite.expiresNanos() >= 0) return null;
         disconnect(invite.player());
-        Connection connection = new Connection(token(32));
+        Connection connection = new Connection(token(32), invite.origin(), ++connectionSequence);
         players.put(invite.player(), connection);
         tokens.put(connection.token, connection);
         return connection.token;
@@ -154,8 +208,10 @@ final class PlaybackBridge implements AutoCloseable {
                 return;
             }
             try {
-                Sample sample = parse(input);
-                send(exchange, update(token, sample), "{}");
+                Object parsed = new JSONParser().parse(new String(input, StandardCharsets.UTF_8));
+                if (!(parsed instanceof Map<?, ?> data)) throw new IllegalArgumentException("Expected a JSON object");
+                var response = update(token, parse(data), data);
+                send(exchange, response.status(), response.body());
             } catch (ParseException | IllegalArgumentException error) {
                 send(exchange, 400, "{}");
             }
@@ -169,15 +225,31 @@ final class PlaybackBridge implements AutoCloseable {
         return sample != null && now - sample.receivedNanos() < UPDATE_INTERVAL ? 429 : 204;
     }
 
-    private synchronized int update(String token, Sample sample) {
+    private record Update(int status, String body) {}
+
+    private synchronized Update update(String token, Sample sample, Map<?, ?> data) {
         int status = permitted(token, sample.receivedNanos());
-        if (status == 204) tokens.get(token).sample = sample;
-        return status;
+        if (status != 204) return new Update(status, "{}");
+        Connection connection = tokens.get(token);
+        connection.sample = sample;
+        if (!"https".equalsIgnoreCase(connection.origin.getScheme()) || !(data.get("localAi") instanceof Map<?, ?> capabilities)) {
+            connection.localAi = Map.of();
+            cancelJobs(connection);
+            return new Update(204, "{}");
+        }
+        connection.localAi = capabilities;
+        connection.jobs.removeIf(job -> job.result().isDone());
+        AiJob job = connection.jobs.peekFirst();
+        if (job != null && data.get("aiReply") instanceof Map<?, ?> reply && job.id().equals(reply.get("id"))) {
+            connection.jobs.removeFirst();
+            job.result().complete(reply);
+            job = connection.jobs.peekFirst();
+        }
+        return job == null ? new Update(204, "{}")
+            : new Update(200, JSONValue.toJSONString(Map.of("aiJob", Map.of("id", job.id(), "request", job.request()))));
     }
 
-    private static Sample parse(byte[] input) throws ParseException {
-        Object parsed = new JSONParser().parse(new String(input, StandardCharsets.UTF_8));
-        if (!(parsed instanceof Map<?, ?> data)) throw new IllegalArgumentException("Expected a JSON object");
+    private static Sample parse(Map<?, ?> data) {
         String title = LyricsTrack.clean(LyricsTrack.string(data.get("title")), 140).strip();
         String artist = LyricsTrack.clean(LyricsTrack.string(data.get("artist")), 90).strip();
         String album = LyricsTrack.clean(LyricsTrack.string(data.get("album")), 140).strip();
@@ -232,6 +304,7 @@ final class PlaybackBridge implements AutoCloseable {
         executor.shutdownNow();
         synchronized (this) {
             invitations.clear();
+            players.values().forEach(PlaybackBridge::cancelJobs);
             players.clear();
             tokens.clear();
         }
