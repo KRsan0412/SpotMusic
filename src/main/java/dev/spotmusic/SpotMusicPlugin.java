@@ -88,6 +88,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         LyricsTrack captionTrack;
         AiLyrics.Options captionOptions;
         long captionRevision;
+        long personalAiRevision;
         long captionRun;
         boolean keyNotice;
         boolean captionStarted;
@@ -119,7 +120,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     private final Map<UUID, Session> sessions = new HashMap<>();
     private YamlConfiguration settings;
     private YamlConfiguration preferences;
-    private YamlConfiguration aiKeys = new YamlConfiguration();
+    private AiKeyStore aiKeys;
     private final Set<String> pendingPreferences = new HashSet<>();
     private Path settingsFile;
     private Path preferencesFile;
@@ -129,8 +130,8 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     private FunnelAddress funnel;
     private AiLyrics ai;
     private AiModelCatalog modelCatalog;
-    private Path aiKeyFile;
     private long aiRevision;
+    private long nextAiRevision;
 
     @Override
     public void onEnable() {
@@ -157,11 +158,10 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         library = new LyricsLibrary(localDirectory, getPluginMeta().getVersion(), getLogger());
         ai = new AiLyrics(getLogger());
         modelCatalog = new AiModelCatalog();
-        aiKeyFile = getDataFolder().toPath().resolve("ai-keys.yml");
         try {
-            aiKeys = readYaml(aiKeyFile);
+            aiKeys = AiKeyStore.load(dataDirectory);
         } catch (IOException | InvalidConfigurationException error) {
-            getLogger().warning("Could not read ai-keys.yml; environment keys can still be used.");
+            getLogger().warning("Could not open the AI key store. Check ai-keys.yml and its master key, then reload.");
         }
         refreshLibraryContact();
         try {
@@ -199,8 +199,11 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     }
 
     Session session(Player player) {
-        return sessions.computeIfAbsent(player.getUniqueId(), id -> new Session(
-            new PlayerPreferences(preferences.getConfigurationSection(id.toString())), new FloatingLyrics(this)));
+        return sessions.computeIfAbsent(player.getUniqueId(), id -> {
+            var created = new Session(new PlayerPreferences(preferences.getConfigurationSection(id.toString())), new FloatingLyrics(this));
+            if (personalAiKeys()) created.personalAiRevision = ++nextAiRevision;
+            return created;
+        });
     }
 
     @Override
@@ -276,7 +279,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         boolean bridgeReplaced;
         YamlConfiguration loadedSettings;
         YamlConfiguration loadedPreferences;
-        YamlConfiguration loadedKeys;
+        AiKeyStore loadedKeys;
         try {
             saveDefaultConfig();
             loadedSettings = readYaml(settingsFile);
@@ -290,8 +293,8 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
                     new PlayerPreferences(pending).write(loadedPreferences.createSection(key));
                 }
             }
-            step = "ai-keys.yml";
-            loadedKeys = readYaml(aiKeyFile);
+            step = "ai-keys.yml 및 암호화 키";
+            loadedKeys = AiKeyStore.load(getDataFolder().toPath());
             step = "config.yml의 playback-bridge";
             bridgeReplaced = applyBridgeSettings(loadedSettings);
         } catch (IOException | InvalidConfigurationException | IllegalArgumentException error) {
@@ -303,7 +306,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         settings = loadedSettings;
         preferences = loadedPreferences;
         aiKeys = loadedKeys;
-        aiRevision++;
+        aiRevision = ++nextAiRevision;
         library.resetLookups();
         refreshLibraryContact();
         for (var entry : sessions.entrySet()) {
@@ -900,14 +903,49 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         message(player, "가사 제공자 순서를 저장했습니다.", NamedTextColor.GREEN);
     }
 
-    private String aiKey(AiLyrics.Engine engine) {
-        String entered = aiKeys.getString(engine.id(), "").strip();
-        if (!entered.isEmpty()) return entered;
+    boolean personalAiKeys() {
+        return "personal".equalsIgnoreCase(settings.getString("ai.key-mode", "shared"));
+    }
+
+    boolean canEditAiKey(Player player) {
+        return personalAiKeys() || player.hasPermission(AI_KEY_PERMISSION);
+    }
+
+    boolean canManageAiKeys(Player player) { return player.hasPermission(AI_KEY_PERMISSION); }
+
+    private UUID aiKeyOwner(Player player) {
+        return personalAiKeys() ? player.getUniqueId() : null;
+    }
+
+    private long credentialRevision(Session session) {
+        return personalAiKeys() ? Math.max(aiRevision, session.personalAiRevision) : aiRevision;
+    }
+
+    private String aiKey(Player player, AiLyrics.Engine engine) {
+        UUID owner = aiKeyOwner(player);
+        String entered = aiKeys == null ? "" : aiKeys.get(owner, engine);
+        if (!entered.isEmpty() || owner != null) return entered;
         String environment = System.getenv(engine.environment);
         return environment == null ? "" : environment.strip();
     }
 
-    boolean hasAiKey(AiLyrics.Engine engine) { return !aiKey(engine).isEmpty(); }
+    boolean hasAiKey(Player player, AiLyrics.Engine engine) { return !aiKey(player, engine).isEmpty(); }
+
+    void toggleAiKeyMode(Player player) {
+        if (!player.hasPermission(AI_KEY_PERMISSION)) return;
+        Object previous = settings.get("ai.key-mode");
+        settings.set("ai.key-mode", personalAiKeys() ? "shared" : "personal");
+        try {
+            saveYaml(settings, settingsFile);
+        } catch (IOException error) {
+            settings.set("ai.key-mode", previous);
+            message(player, "AI 키 사용 방식을 저장하지 못했습니다.", NamedTextColor.RED);
+            return;
+        }
+        aiRevision = ++nextAiRevision;
+        message(player, personalAiKeys() ? "플레이어별 API 키를 사용합니다." : "운영자 공용 API 키를 사용합니다.", NamedTextColor.GREEN);
+        openOptions(player, LyricsOptions.Screen.AI);
+    }
 
     String activeAiModel(Player player) {
         return aiOptions(session(player).preferences).model();
@@ -915,7 +953,8 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
 
     boolean hasModelOverride(Player player) {
         var preferences = session(player).preferences;
-        return preferences.aiModel(preferences.engine) != null;
+        var choice = preferences.aiModel(preferences.engine);
+        return choice != null && AiModelCatalog.supportsText(preferences.engine, choice.id());
     }
 
     void openAiModels(Player player) {
@@ -928,9 +967,9 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     }
 
     void refreshAiModels(Player player, AiModelMenu menu) {
-        long revision = aiRevision;
+        long revision = credentialRevision(session(player));
         if (!menu.begin(revision)) return;
-        String key = aiKey(menu.engine);
+        String key = aiKey(player, menu.engine);
         if (key.isEmpty()) {
             menu.finish(List.of(), menu.engine.label + " API 키를 먼저 설정하세요");
             menu.refresh(activeAiModel(player), hasModelOverride(player));
@@ -941,7 +980,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         modelCatalog.fetch(menu.engine, key).whenComplete((models, error) -> onServer(() -> {
             Player online = Bukkit.getPlayer(id);
             if (online == null || online.getOpenInventory().getTopInventory().getHolder() != menu) return;
-            if (revision != aiRevision || session(online).preferences.engine != menu.engine) {
+            if (revision != credentialRevision(session(online)) || session(online).preferences.engine != menu.engine) {
                 menu.finish(List.of(), "AI 설정이 바뀌었습니다 · 새로고침하세요");
             } else if (error != null) {
                 Throwable cause = lookupCause(error);
@@ -955,7 +994,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
 
     void selectAiModel(Player player, AiLyrics.Engine engine, AiModelCatalog.Model model, long revision) {
         var preferences = session(player).preferences;
-        if (preferences.engine != engine || model != null && aiRevision != revision) {
+        if (preferences.engine != engine || model != null && credentialRevision(session(player)) != revision) {
             message(player, "AI 설정이 바뀌었습니다. 모델 목록을 다시 불러오세요.", NamedTextColor.YELLOW);
             return;
         }
@@ -967,22 +1006,35 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     }
 
     void openKeyDialog(Player player, AiLyrics.Engine engine) {
-        if (!player.hasPermission(AI_KEY_PERMISSION)) {
+        if (!canEditAiKey(player)) {
             message(player, "서버 관리자만 API 키를 설정할 수 있습니다.", NamedTextColor.RED);
+            return;
+        }
+        if (aiKeys == null) {
+            message(player, "API 키 저장소를 열 수 없습니다. 서버 관리자에게 문의하세요.", NamedTextColor.RED);
             return;
         }
         onServer(() -> {
             if (!player.isOnline()) return;
+            UUID owner = aiKeyOwner(player);
+            Session current = session(player);
+            long revision = credentialRevision(current);
             player.closeInventory();
             var save = ActionButton.builder(Component.text("저장")).action(DialogAction.customClick((view, audience) -> {
-                if (!(audience instanceof Player sender) || !sender.getUniqueId().equals(player.getUniqueId())
-                    || !sender.hasPermission(AI_KEY_PERMISSION)) return;
+                if (!(audience instanceof Player sender) || !sender.getUniqueId().equals(player.getUniqueId())) return;
                 String value = view.getText("api_key");
-                if (value != null) onServer(() -> saveAiKey(sender, engine, value.strip()));
+                if (value != null) onServer(() -> {
+                    if (!sender.isOnline() || sessions.get(sender.getUniqueId()) != current || !canEditAiKey(sender)
+                        || !java.util.Objects.equals(owner, aiKeyOwner(sender)) || revision != credentialRevision(current)) {
+                        message(sender, "AI 설정이 바뀌었습니다. 입력 화면을 다시 열어 주세요.", NamedTextColor.YELLOW);
+                        return;
+                    }
+                    saveAiKey(sender, owner, engine, value.strip());
+                });
             }, ClickCallback.Options.builder().uses(1).lifetime(Duration.ofMinutes(5)).build())).build();
             var cancel = ActionButton.builder(Component.text("취소")).build();
             var dialog = Dialog.create(factory -> factory.empty()
-                .base(DialogBase.builder(Component.text(engine.label + " API 키"))
+                .base(DialogBase.builder(Component.text(engine.label + (owner == null ? " 공용 API 키" : " 내 API 키")))
                     .afterAction(DialogBase.DialogAfterAction.CLOSE)
                     .inputs(List.of(DialogInput.text("api_key", Component.text("API 키 · 비워서 저장하면 입력 키 삭제"))
                         .width(300).maxLength(300).build())).build())
@@ -991,23 +1043,21 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         });
     }
 
-    private void saveAiKey(Player player, AiLyrics.Engine engine, String key) {
+    private void saveAiKey(Player player, UUID owner, AiLyrics.Engine engine, String key) {
         if (!key.isEmpty() && !key.matches("[!-~]{8,300}")) {
             message(player, "API 키를 다시 확인하세요.", NamedTextColor.YELLOW);
             showOptions(player, LyricsOptions.Screen.AI);
             return;
         }
-        Object previous = aiKeys.get(engine.id());
-        aiKeys.set(engine.id(), key.isEmpty() ? null : key);
         try {
-            saveYaml(aiKeys, aiKeyFile);
+            aiKeys.set(owner, engine, key);
         } catch (IOException error) {
-            aiKeys.set(engine.id(), previous);
             getLogger().warning("Could not save the AI API key file.");
             message(player, "API 키를 저장하지 못했습니다.", NamedTextColor.RED);
             return;
         }
-        aiRevision++;
+        if (owner == null) aiRevision = ++nextAiRevision;
+        else session(player).personalAiRevision = ++nextAiRevision;
         if (!key.isEmpty()) {
             var preferences = session(player).preferences;
             preferences.engine = engine;
@@ -1017,7 +1067,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             }
             savePreferences(player, preferences);
         }
-        message(player, key.isEmpty() ? "입력한 API 키를 삭제했습니다." : "API 키를 저장했습니다.", NamedTextColor.GREEN);
+        message(player, key.isEmpty() ? "입력한 API 키를 삭제했습니다." : "API 키를 암호화해 저장했습니다.", NamedTextColor.GREEN);
         aiSettingsChanged(player);
         showOptions(player, LyricsOptions.Screen.AI);
     }
@@ -1043,25 +1093,26 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     }
 
     void testAiConnection(Player player) {
-        if (!player.hasPermission(AI_KEY_PERMISSION)) {
+        if (!canEditAiKey(player)) {
             message(player, "서버 관리자만 AI 연결을 테스트할 수 있습니다.", NamedTextColor.RED);
             return;
         }
         Session session = session(player);
         if (session.aiTestPending) return;
         AiLyrics.Options options = aiOptions(session.preferences);
-        String key = aiKey(options.engine());
+        String key = aiKey(player, options.engine());
         if (key.isEmpty()) {
             message(player, options.engine().label + " API 키를 먼저 설정하세요.", NamedTextColor.YELLOW);
             return;
         }
         session.aiTestPending = true;
         UUID id = player.getUniqueId();
+        long revision = credentialRevision(session);
         message(player, "AI 연결 확인 중 · " + options.engine().label + " · " + options.model(), NamedTextColor.GRAY);
-        ai.check(options, aiRevision, key).whenComplete((result, error) -> onServer(() -> {
+        ai.check(options, revision, aiKeyOwner(player), key).whenComplete((result, error) -> onServer(() -> {
             session.aiTestPending = false;
             Player online = Bukkit.getPlayer(id);
-            if (online == null || sessions.get(id) != session) return;
+            if (online == null || sessions.get(id) != session || credentialRevision(session) != revision) return;
             if (error != null) {
                 Throwable cause = lookupCause(error);
                 String detail = cause instanceof AiLyrics.Failure ? cause.getMessage() : "요청을 완료하지 못했습니다.";
@@ -1077,6 +1128,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     private AiLyrics.Options aiOptions(PlayerPreferences preferences) {
         var engine = preferences.engine;
         var choice = preferences.aiModel(engine);
+        if (choice != null && !AiModelCatalog.supportsText(engine, choice.id())) choice = null;
         String model = choice == null ? settings.getString("ai." + engine.id() + "-model", engine.model).strip() : choice.id();
         if (!AiModelCatalog.validId(engine, model)) model = engine.model;
         String fallback = engine == AiLyrics.Engine.GEMINI ? settings.getString("ai.gemini-fallback-model", "gemini-3.8-flash").strip() : "";
@@ -1090,14 +1142,15 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         var preferences = session.preferences;
         LyricsTrack track = session.playback.track;
         var options = aiOptions(preferences);
-        if (track != session.captionTrack || !options.equals(session.captionOptions) || aiRevision != session.captionRevision) {
+        long revision = credentialRevision(session);
+        if (track != session.captionTrack || !options.equals(session.captionOptions) || revision != session.captionRevision) {
             session.captions.clear();
             session.captionBatches.clear();
             session.captionRetries.clear();
             session.captionNotices.clear();
             session.captionTrack = track;
             session.captionOptions = options;
-            session.captionRevision = aiRevision;
+            session.captionRevision = revision;
             session.captionRun++;
             session.keyNotice = false;
             session.captionStarted = false;
@@ -1132,23 +1185,23 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             }
             return;
         }
-        String key = aiKey(options.engine());
+        String key = aiKey(owner, options.engine());
         if (key.isEmpty()) {
             if (!session.keyNotice) message(owner, options.task() + " 실패 · " + options.engine().label + " API 키를 /lyrics에서 설정하세요.", NamedTextColor.YELLOW);
             session.keyNotice = true;
             return;
         }
-        long revision = aiRevision;
+        long revision = credentialRevision(session);
         long run = session.captionRun;
         UUID id = owner.getUniqueId();
         if (!session.captionStarted) {
             session.captionStarted = true;
             message(owner, options.task() + " 요청 중 · " + options.engine().label + " · " + track.label(), NamedTextColor.GRAY);
         }
-        ai.request(new AiLyrics.Batch(options, revision, lines), key).whenComplete((result, error) -> onServer(() -> {
+        ai.request(new AiLyrics.Batch(options, revision, aiKeyOwner(owner), lines), key).whenComplete((result, error) -> onServer(() -> {
             Player player = Bukkit.getPlayer(id);
             if (player == null || sessions.get(id) != session || session.playback == null || session.playback.track != track
-                || session.captionRun != run || aiRevision != revision) return;
+                || session.captionRun != run || credentialRevision(session) != revision) return;
             if (error == null) {
                 acceptAiResult(player, session, options, result);
                 return;
@@ -1225,7 +1278,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    private static void saveYaml(FileConfiguration configuration, Path target) throws IOException {
+    static void saveYaml(FileConfiguration configuration, Path target) throws IOException {
         Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
         configuration.save(temporary.toFile());
         try {

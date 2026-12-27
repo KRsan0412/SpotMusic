@@ -56,15 +56,20 @@ final class LyricsOptions implements InventoryHolder {
             }
         } else if (screen == Screen.AI) {
             inventory.setItem(10, LyricsMenu.icon(Material.COMPARATOR, "AI 제공자", preferences.engine.label, "클릭하여 전환"));
-            inventory.setItem(12, LyricsMenu.icon(Material.FEATHER, "한국어 발음", preferences.pronunciation ? "켜짐" : "꺼짐"));
-            inventory.setItem(14, LyricsMenu.icon(Material.WRITABLE_BOOK, "번역", (preferences.translation ? "켜짐" : "꺼짐") + " · " + preferences.targetLanguage.label));
-            inventory.setItem(16, LyricsMenu.icon(Material.TRIPWIRE_HOOK, "API 키", plugin.hasAiKey(preferences.engine) ? "설정됨" : "미설정",
-                "관리자 · 클릭하여 입력 또는 교체"));
-            inventory.setItem(19, LyricsMenu.icon(Material.MAP, "가사 원문 언어", preferences.sourceLanguage.label));
-            inventory.setItem(21, LyricsMenu.icon(Material.FILLED_MAP, "번역 도착어", preferences.targetLanguage.label));
-            inventory.setItem(23, LyricsMenu.icon(Material.CLOCK, "AI 다시 요청", "현재 재생 중인 가사의 번역·발음을 다시 요청"));
-            inventory.setItem(25, LyricsMenu.icon(Material.SPYGLASS, "AI 연결 테스트", "가사 대신 테스트 문장 하나로 현재 키와 모델을 확인"));
-            inventory.setItem(31, LyricsMenu.icon(Material.BOOKSHELF, "AI 모델 선택", "현재 모델 · " + plugin.activeAiModel(player), "API 키로 확인한 모델 목록 열기"));
+            inventory.setItem(12, LyricsMenu.icon(Material.BOOKSHELF, "AI 모델 선택", plugin.activeAiModel(player), "텍스트 모델 목록 열기"));
+            inventory.setItem(14, LyricsMenu.icon(Material.TRIPWIRE_HOOK, plugin.personalAiKeys() ? "내 API 키" : "공용 API 키",
+                plugin.hasAiKey(player, preferences.engine) ? "설정됨" : "미설정",
+                plugin.canEditAiKey(player) ? "클릭하여 설정" : "운영자가 관리합니다"));
+            inventory.setItem(16, LyricsMenu.icon(Material.LEVER, "API 키 사용 방식", plugin.personalAiKeys() ? "플레이어별" : "운영자 공용",
+                plugin.canManageAiKeys(player) ? "클릭하여 서버 설정 변경" : "운영자가 관리합니다"));
+            inventory.setItem(19, LyricsMenu.icon(Material.FEATHER, "한국어 발음", preferences.pronunciation ? "켜짐" : "꺼짐"));
+            inventory.setItem(21, LyricsMenu.icon(Material.WRITABLE_BOOK, "번역", preferences.translation ? "켜짐" : "꺼짐"));
+            inventory.setItem(23, LyricsMenu.icon(Material.MAP, "가사 원문 언어", preferences.sourceLanguage.label));
+            inventory.setItem(25, LyricsMenu.icon(Material.FILLED_MAP, "번역 도착어", preferences.targetLanguage.label));
+            inventory.setItem(30, LyricsMenu.icon(Material.CLOCK, "AI 다시 요청", "현재 가사의 번역·발음을 다시 요청"));
+            if (plugin.canEditAiKey(player)) {
+                inventory.setItem(32, LyricsMenu.icon(Material.SPYGLASS, "AI 연결 테스트", "테스트 문장으로 현재 키와 모델을 확인"));
+            }
         } else {
             var languages = languages();
             var active = screen == Screen.SOURCE ? preferences.sourceLanguage : preferences.targetLanguage;
@@ -101,26 +106,30 @@ final class LyricsOptions implements InventoryHolder {
         } else if (screen == Screen.AI) {
             switch (slot) {
                 case 10 -> preferences.engine = preferences.engine == AiLyrics.Engine.OPENAI ? AiLyrics.Engine.GEMINI : AiLyrics.Engine.OPENAI;
-                case 12 -> preferences.pronunciation = !preferences.pronunciation;
-                case 14 -> preferences.translation = !preferences.translation;
-                case 16 -> {
+                case 12 -> {
+                    plugin.openAiModels(player);
+                    return;
+                }
+                case 14 -> {
                     plugin.openKeyDialog(player, preferences.engine);
                     return;
                 }
-                case 19, 21 -> {
-                    plugin.openOptions(player, slot == 19 ? Screen.SOURCE : Screen.TARGET);
+                case 16 -> {
+                    plugin.toggleAiKeyMode(player);
                     return;
                 }
-                case 23 -> {
+                case 19 -> preferences.pronunciation = !preferences.pronunciation;
+                case 21 -> preferences.translation = !preferences.translation;
+                case 23, 25 -> {
+                    plugin.openOptions(player, slot == 23 ? Screen.SOURCE : Screen.TARGET);
+                    return;
+                }
+                case 30 -> {
                     plugin.retryAi(player);
                     return;
                 }
-                case 25 -> {
-                    plugin.testAiConnection(player);
-                    return;
-                }
-                case 31 -> {
-                    plugin.openAiModels(player);
+                case 32 -> {
+                    if (plugin.canEditAiKey(player)) plugin.testAiConnection(player);
                     return;
                 }
                 default -> { return; }

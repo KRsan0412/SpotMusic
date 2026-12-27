@@ -1,5 +1,5 @@
 name: SpotMusic
-version: '1.6.3'
+version: '1.7.0'
 main: dev.spotmusic.SpotMusicPlugin
 api-version: '26.4.1'
 commands:
@@ -19,4 +19,5 @@ permissions:
     description: SpotMusic 설정 파일 다시 불러오기
     default: op
   spotmusic.ai-key:
+    description: AI 키 사용 방식과 운영자 공용 키 관리
     default: op

@@ -104,12 +104,18 @@ playback-bridge:
 
 ## AI 발음과 번역
 
-`/lyrics` → **AI 가사**에서 OpenAI 또는 Google Gemini를 선택하고, **API 키** 버튼을 눌러 키를 입력합니다. OP가 입력한 키는 서버의 `plugins/SpotMusic/ai-keys.yml`에 저장되며 `OPENAI_API_KEY` 또는 `GEMINI_API_KEY` 환경 변수도 사용할 수 있습니다. 모델 기본값은 `config.yml`의 `ai.openai-model`과 `ai.gemini-model`에서 바꿀 수 있습니다. [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) · [Google Gemini Interactions API](https://aistudio.google.com/api-reference/interactions-api?api-version=v1)
+`/lyrics` → **AI 가사**에서 OpenAI 또는 Google Gemini를 선택합니다. OP는 **API 키 사용 방식**에서 서버 전체에 적용할 방식을 바꿀 수 있습니다. `config.yml`의 `ai.key-mode`에서도 설정할 수 있습니다.
 
-**AI 모델 선택**은 현재 제공자의 등록된 API 키로 모델 목록을 조회합니다. 상자에 모든 페이지의 모델이 표시되며, 책 아이템을 누르면 그 모델이 번역과 AI 연결 테스트에 적용됩니다. 선택은 플레이어별·제공자별로 저장됩니다. **서버 기본 모델**을 누르면 개인 선택을 지울 수 있습니다. 목록에는 이미지·음성 등 번역에 맞지 않는 모델도 포함될 수 있으므로, 선택한 모델의 가사 번역 동작은 **AI 연결 테스트**에서 확인할 수 있습니다. [OpenAI 모델 목록 API](https://developers.openai.com/api/reference/resources/models/methods/list) · [Gemini 모델 목록 API](https://aistudio.google.com/api-reference/models/list-models)
+- **운영자 공용** (`shared`, 기본값)은 OP가 등록한 제공자별 키를 함께 사용합니다. 서버의 `OPENAI_API_KEY`나 `GEMINI_API_KEY` 환경 변수로 공용 키를 제공하면 게임에서 입력하거나 플러그인 파일에 저장할 필요가 없습니다. 게임에서 입력한 공용 키가 있으면 그 값을 먼저 사용합니다.
+- **플레이어별** (`personal`)은 자신의 **내 API 키**에서 등록한 키로만 요청합니다. 해당 제공자의 개인 키가 없으면 AI 요청을 보내지 않습니다. 사용 방식을 바꿔도 각 모드에 등록했던 키는 보관됩니다.
+
+게임에서 입력한 키는 서버 플러그인 폴더의 `plugins/SpotMusic/ai-keys.yml`에 AES-GCM으로 암호화해 저장합니다. 이전 버전의 평문 공용 키는 처음 불러올 때 암호화된 형식으로 바뀝니다. 암호화에 쓰는 마스터 키는 기본적으로 같은 폴더의 `ai-master.key`에 생성됩니다. 두 파일을 함께 읽을 수 있으면 복호화할 수 있으므로 따로 보관하려면 첫 키 저장 전에 서버 환경 변수 `SPOTMUSIC_AI_MASTER_KEY`에 Base64로 인코딩한 무작위 32바이트 키를 설정하세요. 이미 저장된 키가 있다면 기존 `ai-master.key`의 값을 그대로 사용해야 복호화할 수 있습니다. [Java 암호화 가이드](https://docs.oracle.com/en/java/javase/26/security/java-cryptography-architecture-jca-reference-guide.html)
+
+**AI 모델 선택**에는 현재 사용하는 API 키로 조회한 목록 중 가사 번역에 사용할 수 있는 텍스트 출력 모델만 표시합니다. 책 아이템을 눌러 선택하면 플레이어별·제공자별로 저장되며, **서버 기본 모델**로 돌아갈 수 있습니다. 서버 기본값은 `config.yml`의 `ai.openai-model`과 `ai.gemini-model`에서 바꿀 수 있습니다. [OpenAI 모델 목록 API](https://developers.openai.com/api/reference/resources/models/methods/list) · [Gemini 모델 목록 API](https://aistudio.google.com/api-reference/models/list-models)
 
 **가사 원문 언어**는 기본값이 자동 감지이며 직접 지정할 수 있습니다. **번역 도착어**는 한국어가 기본값이고 같은 메뉴에서 바꿀 수 있습니다. 발음은 원래 소리를 한글로 적고 번역은 선택한 도착어로 표시합니다. 성공, 실패, 원문과 도착어가 같아서 생략한 경우는 해당 플레이어의 채팅에만 알려줍니다. **AI 다시 요청**은 현재 가사 구간을 다시 확인합니다.
 
 **AI 연결 테스트**는 가사 대신 짧은 테스트 문장으로 현재 API 키와 모델을 확인합니다. Gemini 기본 모델의 Interactions 요청이 HTTP 503을 받으면 서버의 `Retry-After`를 지킨 뒤 같은 키로 Flash 모델의 `generateContent` 경로를 시도합니다. 대체 모델은 `ai.gemini-fallback-model`에서 바꿀 수 있고, 값을 비우면 대체 요청 없이 재시도합니다. 콘솔에서 모델, API 경로, HTTP 상태, 제공자 오류 코드를 확인할 수 있습니다. [Gemini 오류 안내](https://aistudio.google.com/docs/api-errors)
 
 번역 도착어가 한국어라면 한글로만 된 구간의 번역 요청을 생략합니다. 한 줄에 한글과 외국어가 섞이면 외국어 부분만 번역하고 한글은 그대로 표시합니다. 한글 발음 표기도 외국어 부분에만 적용됩니다. 플러그인은 AI 응답을 원래 타임라인의 각 줄 아래에 표시합니다. 재생을 기다리게 하지 않으며, API 계정의 사용량이 발생할 수 있습니다.
+

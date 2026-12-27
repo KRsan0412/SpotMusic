@@ -15,10 +15,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.regex.Pattern;
 import org.json.simple.parser.JSONParser;
 import org.json.simple.parser.ParseException;
 
 final class AiModelCatalog implements AutoCloseable {
+    private static final Pattern OPENAI_TEXT = Pattern.compile(
+        "(?:gpt-4o(?:-mini)?|gpt-4\\.1(?:-mini|-nano)?|gpt-5(?:\\.\\d+)?(?:-(?:mini|nano|pro))?|"
+            + "gpt-6(?:\\.\\d+)?(?:-(?:astra|sol|terra|luna))?|o1(?:-pro)?|o3(?:-mini|-pro)?|o4-mini)"
+            + "(?:-\\d{4}-\\d{2}-\\d{2})?");
+    private static final Pattern GEMINI_TEXT = Pattern.compile(
+        "gemini-(?:\\d+(?:\\.\\d+)?-(?:pro|flash(?:-lite)?|hydrogen|helium|carbon|neon)|"
+            + "hydrogen|helium|carbon|neon|(?:pro|flash|flash-lite)-latest)"
+            + "(?:-(?:preview|exp))?(?:-(?:\\d{3}|\\d{2}-\\d{2}|\\d{4}-\\d{2}-\\d{2}))?");
     record Model(String id, String name, boolean generateContent) {}
     record Choice(String id, boolean generateContent) {}
     private record Page(List<Model> models, String next) {}
@@ -81,9 +90,10 @@ final class AiModelCatalog implements AutoCloseable {
             if (!(entry instanceof Map<?, ?> model)) continue;
             String id = LyricsTrack.string(model.get(openai ? "id" : "name"));
             if (!openai && id.startsWith("models/")) id = id.substring("models/".length());
-            if (!validId(engine, id)) continue;
+            if (!supportsText(engine, id)) continue;
             String label = openai ? "" : LyricsTrack.clean(LyricsTrack.string(model.get("displayName")), 80).strip();
             boolean generate = !openai && model.get("supportedGenerationMethods") instanceof List<?> methods && methods.contains("generateContent");
+            if (!openai && !generate) continue;
             models.add(new Model(id, label.isEmpty() ? id : label, generate));
         }
         String next;
@@ -98,6 +108,17 @@ final class AiModelCatalog implements AutoCloseable {
 
     static boolean validId(AiLyrics.Engine engine, String id) {
         return id.matches(engine == AiLyrics.Engine.OPENAI ? "[A-Za-z0-9_.:-]{1,256}" : "[A-Za-z0-9_.-]{1,256}");
+    }
+
+    static boolean supportsText(AiLyrics.Engine engine, String id) {
+        if (!validId(engine, id)) return false;
+        String base = id;
+        if (engine == AiLyrics.Engine.OPENAI && id.startsWith("ft:")) {
+            String[] components = id.split(":", 3);
+            if (components.length < 3) return false;
+            base = components[1];
+        }
+        return (engine == AiLyrics.Engine.OPENAI ? OPENAI_TEXT : GEMINI_TEXT).matcher(base).matches();
     }
 
     @Override public void close() { client.shutdownNow(); }

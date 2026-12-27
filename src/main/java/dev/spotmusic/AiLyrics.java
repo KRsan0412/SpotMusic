@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
@@ -68,9 +69,9 @@ final class AiLyrics implements AutoCloseable {
                    boolean pronunciation, boolean translation) {
         String task() { return translation ? (pronunciation ? "발음·번역" : "번역") : "발음"; }
     }
-    record Batch(Options options, long revision, List<String> lines) {}
+    record Batch(Options options, long revision, UUID credentialOwner, List<String> lines) {}
     record Result(String language, Map<String, Caption> captions, String model, int missingParts) {}
-    private record GeminiRoute(long revision, String primary, String fallback, boolean generateContent) {}
+    private record GeminiRoute(long revision, UUID credentialOwner, String primary, String fallback, boolean generateContent) {}
     private static final class GeminiState {
         long fallbackUntil;
         long retryAfter;
@@ -120,10 +121,10 @@ final class AiLyrics implements AutoCloseable {
         return request(batch, key, true);
     }
 
-    CompletableFuture<Result> check(Options options, long revision, String key) {
+    CompletableFuture<Result> check(Options options, long revision, UUID credentialOwner, String key) {
         var probe = new Options(options.engine(), options.model(), options.fallbackModel(), options.generateContent(),
             LyricLanguage.EN, LyricLanguage.KO, false, true);
-        return request(new Batch(probe, revision, List.of("The blue light is on.")), key, false);
+        return request(new Batch(probe, revision, credentialOwner, List.of("The blue light is on.")), key, false);
     }
 
     private synchronized CompletableFuture<Result> request(Batch batch, String key, boolean useCache) {
@@ -194,7 +195,7 @@ final class AiLyrics implements AutoCloseable {
         if (plan.requests().isEmpty()) return new Result(options.target().tag, Map.of(), options.model(), 0);
         if (options.engine() == Engine.OPENAI) return send(batch, plan, key, options.model(), openaiEndpoint, false);
         String fallback = options.generateContent() && options.model().equals(options.fallbackModel()) ? "" : options.fallbackModel();
-        GeminiRoute route = new GeminiRoute(batch.revision(), options.model(), fallback, options.generateContent());
+        GeminiRoute route = new GeminiRoute(batch.revision(), batch.credentialOwner(), options.model(), fallback, options.generateContent());
         GeminiState state = geminiRoutes.computeIfAbsent(route, ignored -> new GeminiState());
         while (geminiRoutes.size() > 24) geminiRoutes.pollFirstEntry();
         long now = System.nanoTime();
