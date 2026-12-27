@@ -4,6 +4,8 @@
 
 Paper 26.4.1용 가사 표시 플러그인입니다. 현재 곡명은 닉네임 위에 `가수 - 곡 이름`으로 표시됩니다. 각 플레이어는 캐릭터 주변에 교대로 나타나는 가사와 다음 줄을 볼 수 있습니다. 가사와 곡명을 그리는 `TextDisplay`에는 히트박스가 없어 플레이어와 투사체가 그대로 통과합니다.
 
+이 프로젝트는 개발 과정에서 AI를 활용해 제작했습니다.
+
 ## 설치
 
 1. Java 25로 실행하는 Paper 서버의 `plugins` 폴더에 `build/SpotMusic-<버전>.jar`를 복사하고 서버를 시작합니다. 업데이트할 때는 이전 SpotMusic JAR를 교체합니다.
@@ -111,11 +113,3 @@ playback-bridge:
 **AI 연결 테스트**는 가사 대신 짧은 테스트 문장으로 현재 API 키와 모델을 확인합니다. Gemini 기본 모델의 Interactions 요청이 HTTP 503을 받으면 서버의 `Retry-After`를 지킨 뒤 같은 키로 Flash 모델의 `generateContent` 경로를 시도합니다. 대체 모델은 `ai.gemini-fallback-model`에서 바꿀 수 있고, 값을 비우면 대체 요청 없이 재시도합니다. 콘솔에서 모델, API 경로, HTTP 상태, 제공자 오류 코드를 확인할 수 있습니다. [Gemini 오류 안내](https://aistudio.google.com/docs/api-errors)
 
 번역 도착어가 한국어라면 한글로만 된 구간의 번역 요청을 생략합니다. 한 줄에 한글과 외국어가 섞이면 외국어 부분만 번역하고 한글은 그대로 표시합니다. 한글 발음 표기도 외국어 부분에만 적용됩니다. 플러그인은 AI 응답을 원래 타임라인의 각 줄 아래에 표시합니다. 재생을 기다리게 하지 않으며, API 계정의 사용량이 발생할 수 있습니다.
-
-## 빌드
-
-Windows PowerShell에서 Java 25를 사용합니다. `paper-26.4.1-90.jar`를 프로젝트 폴더에 두고 `./build.ps1`을 실행하거나, Paper JAR의 경로를 `./build.ps1 -PaperJar '경로'`로 지정합니다. 빌드 결과는 `plugin.yml`의 버전이 붙은 `build/SpotMusic-<버전>.jar`입니다. 필요한 컴파일 라이브러리가 로컬 Maven 캐시에 없으면 공개 저장소에서 받습니다.
-
-`./build-windows.ps1`은 Windows에 포함된 .NET Framework 컴파일러와 WinRT 메타데이터로 `build/SpotMusicWindows.exe`를 생성합니다. 다른 파일 이름으로 빌드하려면 `-OutputName 'SpotMusicWindows-1.2.2.exe'`를 전달합니다.
-
-`plugin.yml`의 버전을 올리고 `main`에 반영하면 GitHub Actions가 같은 버전의 릴리즈를 게시합니다. Windows 도우미 소스나 빌드 스크립트가 바뀌면 도우미도 함께 게시하고 위 다운로드 링크를 갱신합니다.
