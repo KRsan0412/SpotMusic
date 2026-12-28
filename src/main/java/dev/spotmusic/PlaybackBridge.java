@@ -26,6 +26,7 @@ final class PlaybackBridge implements AutoCloseable {
     private static final String PREFIX = "/spotmusic/v1/";
     static final String PAIR_PATH = PREFIX + "pair";
     static final String PLAYBACK_PATH = PREFIX + "playback";
+    private static final String ANDROID_SHARE_QUERY = "open=android";
     private static final int MAX_BODY = 128_000;
     private static final int MAX_AI_JOBS = 6;
     private static final int MAX_TIME = 7_200_000;
@@ -128,6 +129,11 @@ final class PlaybackBridge implements AutoCloseable {
         return address.toASCIIString().replaceFirst("/$", "") + "|" + code;
     }
 
+    synchronized URI androidShareLink(URI discoveredAddress) {
+        URI address = discoveredAddress == null ? publicUrl : discoveredAddress;
+        return "https".equalsIgnoreCase(address.getScheme()) ? address.resolve(PAIR_PATH + "?" + ANDROID_SHARE_QUERY) : null;
+    }
+
     synchronized State state(UUID player, long now) {
         Connection connection = players.get(player);
         if (connection == null) return null;
@@ -202,6 +208,11 @@ final class PlaybackBridge implements AutoCloseable {
 
     private void pair(HttpExchange exchange) throws IOException {
         try (exchange) {
+            if ("GET".equals(exchange.getRequestMethod()) && PAIR_PATH.equals(exchange.getRequestURI().getRawPath())
+                && ANDROID_SHARE_QUERY.equals(exchange.getRequestURI().getRawQuery())) {
+                sendAndroidSharePage(exchange);
+                return;
+            }
             if (!accept(exchange, "pair")) return;
             String code = bearer(exchange);
             byte[] body = exchange.getRequestBody().readNBytes(1025);
@@ -233,6 +244,21 @@ final class PlaybackBridge implements AutoCloseable {
             String token = redeem(code);
             if (token == null) send(exchange, 401, "{}");
             else send(exchange, 200, "{\"token\":\"" + token + "\"}");
+        }
+    }
+
+    private static void sendAndroidSharePage(HttpExchange exchange) throws IOException {
+        try (var page = PlaybackBridge.class.getResourceAsStream("/android-connect.html")) {
+            if (page == null) { send(exchange, 404, "{}"); return; }
+            byte[] html = page.readAllBytes();
+            var headers = exchange.getResponseHeaders();
+            headers.set("Cache-Control", "no-store");
+            headers.set("Content-Type", "text/html; charset=UTF-8");
+            headers.set("Referrer-Policy", "no-referrer");
+            headers.set("X-Content-Type-Options", "nosniff");
+            headers.set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+            exchange.sendResponseHeaders(200, html.length);
+            exchange.getResponseBody().write(html);
         }
     }
 

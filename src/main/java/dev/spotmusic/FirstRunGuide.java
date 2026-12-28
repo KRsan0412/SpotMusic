@@ -39,6 +39,9 @@ final class FirstRunGuide {
         sender.sendMessage(step("4. 음악을 듣는 기기에서 SpotMusic Windows 또는 Android 도우미를 여세요. Minecraft에서 ")
             .append(action("[/lyrics link]", ClickEvent.runCommand("/lyrics link"), "클릭하여 연결 코드 받기"))
             .append(step("를 실행한 뒤, 받은 코드를 3분 안에 도우미에 붙여 넣으세요.")));
+        sender.sendMessage(step("Bedrock 휴대전화에서는 ")
+            .append(action("[/lyrics android]", ClickEvent.runCommand("/lyrics android"), "클릭하여 Android 공유 링크 받기"))
+            .append(step("로 받은 링크를 먼저 열고 숫자 코드로 연결할 수 있습니다.")));
         sender.sendMessage(Component.text("Paper와 도우미가 같은 PC라면 기본 설정에서 4단계부터 진행할 수 있습니다.",
             NamedTextColor.GRAY));
     }

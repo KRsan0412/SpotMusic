@@ -51,4 +51,13 @@ final class Transport {
             || uri.getRawFragment() != null || !uri.getRawPath().matches("/?")) throw new IllegalArgumentException("HTTPS 서버 주소를 확인하세요.");
         return uri;
     }
+
+    static URI sharedOrigin(String text) {
+        URI uri = URI.create(text);
+        if ("/spotmusic/v1/pair".equals(uri.getRawPath()) && "open=android".equals(uri.getRawQuery())
+            && uri.getRawFragment() == null) {
+            return origin(uri.resolve("/").toString());
+        }
+        return origin(text);
+    }
 }

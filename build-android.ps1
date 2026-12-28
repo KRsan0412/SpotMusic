@@ -1,7 +1,7 @@
 param(
     [string]$Sdk = $env:ANDROID_HOME,
     [string]$SigningKey = '',
-    [string]$OutputName = 'SpotMusicAndroid-1.9.0.apk'
+    [string]$OutputName = 'SpotMusicAndroid-1.9.1.apk'
 )
 
 $ErrorActionPreference = 'Stop'

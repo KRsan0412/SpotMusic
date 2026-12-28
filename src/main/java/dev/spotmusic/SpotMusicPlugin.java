@@ -50,7 +50,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 public final class SpotMusicPlugin extends JavaPlugin implements Listener {
-    private static final List<String> ACTIONS = List.of("first", "link", "pair", "unlink", "find", "local", "demo", "start", "pause", "seek", "stop", "help", "contact", "reload");
+    private static final List<String> ACTIONS = List.of("first", "link", "android", "pair", "unlink", "find", "local", "demo", "start", "pause", "seek", "stop", "help", "contact", "reload");
     private static final String GUIDE_PERMISSION = "spotmusic.setup";
     private static final String RELOAD_PERMISSION = "spotmusic.reload";
     private static final String GUIDE_PENDING = "first-run-guide-pending";
@@ -244,6 +244,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "link" -> link(player);
+            case "android" -> resolveLink(player, true);
             case "pair" -> claimMobilePair(player, session, args);
             case "unlink" -> unlink(player, session);
             case "find" -> find(player, session, String.join(" ", Arrays.copyOfRange(args, 1, args.length)));
@@ -647,12 +648,16 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     }
 
     void link(Player player) {
+        resolveLink(player, false);
+    }
+
+    private void resolveLink(Player player, boolean androidShare) {
         if (bridge == null) {
             message(player, "이 서버에서 Windows 자동 싱크를 사용할 수 없습니다.", NamedTextColor.YELLOW);
             return;
         }
         if (funnel == null) {
-            sendInvitation(player, null);
+            sendLink(player, null, androidShare);
             return;
         }
         UUID id = player.getUniqueId();
@@ -662,13 +667,30 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             .whenComplete((address, error) -> onServer(() -> {
                 Player online = Bukkit.getPlayer(id);
                 if (online == null || sessions.get(id) != session || session.linkRequest != request) return;
-                if (error == null) sendInvitation(online, address);
+                if (error == null) sendLink(online, address, androidShare);
                 else {
                     Throwable cause = lookupCause(error);
                     String detail = cause instanceof IOException ? cause.getMessage() : "Tailscale Funnel 주소를 확인하지 못했습니다.";
                     message(online, detail + " 서버 관리자에게 문의하세요.", NamedTextColor.YELLOW);
                 }
             }));
+    }
+
+    private void sendLink(Player player, URI address, boolean androidShare) {
+        if (!androidShare) {
+            sendInvitation(player, address);
+            return;
+        }
+        URI link = bridge.androidShareLink(address);
+        if (link == null) {
+            message(player, "Android 공유 링크를 발급하려면 /lyrics first에서 HTTPS 설정을 확인하세요.", NamedTextColor.YELLOW);
+            return;
+        }
+        String url = link.toASCIIString();
+        player.sendMessage(Component.text("[Android 공유 링크 복사]", NamedTextColor.LIGHT_PURPLE)
+            .clickEvent(ClickEvent.copyToClipboard(url))
+            .append(Component.text("  ", NamedTextColor.GRAY))
+            .append(Component.text(url, NamedTextColor.AQUA).clickEvent(ClickEvent.openUrl(url))));
     }
 
     private void claimMobilePair(Player player, Session session, String[] args) {
@@ -1526,6 +1548,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         if (player.hasPermission(CONTACT_PERMISSION)) message(player, "/lyrics contact — 서버의 LRCLIB 연락처 설정", NamedTextColor.GRAY);
         message(player, "/lyrics link · /lyrics unlink — Windows 자동 싱크 연결 · 해제", NamedTextColor.GRAY);
         message(player, "/lyrics pair 숫자코드 — Android 도우미의 짧은 연결 코드 확인", NamedTextColor.GRAY);
+        message(player, "/lyrics android — Android 도우미용 서버 주소 공유 링크", NamedTextColor.GRAY);
         message(player, "/lyrics find 제목 [| 가수] [| 앨범] [| 길이(초)] — LRCLIB에서 불러오기", NamedTextColor.GRAY);
         message(player, "/lyrics local 파일ID · /lyrics demo — 로컬 가사 · 데모", NamedTextColor.GRAY);
         message(player, "/lyrics start [초] · /lyrics pause · /lyrics seek <초> · /lyrics stop", NamedTextColor.GRAY);

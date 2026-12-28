@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>SpotMusic Android 연결</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #14121d; color: #f9f5ff; font: 16px/1.55 system-ui, sans-serif; }
+    main { max-width: 34rem; margin: 10vh auto; padding: 1.5rem; }
+    section { background: #211d30; border: 1px solid #373149; border-radius: 1.25rem; padding: 1.5rem; }
+    h1 { margin: 0 0 .75rem; font-size: 1.9rem; }
+    p { margin: .7rem 0 1rem; color: #d3cbe3; }
+    output { display: block; color: #cbb8ff; overflow-wrap: anywhere; margin-bottom: 1rem; }
+    a, button { display: inline-block; margin: 0 0 .7rem; padding: .65rem .9rem; border: 0; border-radius: .6rem;
+      background: #332b48; color: #fff; font: inherit; text-decoration: none; }
+    a:focus-visible, button:focus-visible { outline: 2px solid #e1ceff; outline-offset: 3px; }
+    a.primary { background: #7754d3; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <section>
+      <h1>SpotMusic Android 연결</h1>
+      <p>도우미에서 서버 주소를 확인하고 숫자 코드를 받으세요.</p>
+      <output id="server"></output>
+      <a class="primary" id="open" hidden>Android 도우미 열기</a>
+      <button id="copy" type="button" hidden>서버 주소 복사</button>
+      <p id="status" aria-live="polite"></p>
+      <a href="https://github.com/KRsan0412/SpotMusic/releases/download/android-helper/SpotMusicAndroid.apk">Android 도우미 다운로드</a>
+    </section>
+  </main>
+  <script>
+    const status = document.getElementById('status');
+    if (location.protocol === 'https:') {
+      const origin = location.origin;
+      document.getElementById('server').textContent = origin;
+      const open = document.getElementById('open');
+      const query = encodeURIComponent(origin);
+      open.href = /Android/.test(navigator.userAgent)
+        ? 'intent://server?origin=' + query + '#Intent;scheme=spotmusic;package=dev.spotmusic.companion;end'
+        : 'spotmusic://server?origin=' + query;
+      open.hidden = false;
+      const copy = document.getElementById('copy');
+      if (navigator.clipboard) {
+        copy.hidden = false;
+        copy.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(origin);
+            status.textContent = '주소를 복사했습니다. 도우미의 서버 주소 칸에 붙여 넣으세요.';
+          } catch {
+            status.textContent = '위에 표시된 서버 주소를 길게 눌러 복사하세요.';
+          }
+        });
+      }
+    } else {
+      status.textContent = '서버의 HTTPS 공유 링크를 열어 주세요.';
+    }
+  </script>
+</body>
+</html>

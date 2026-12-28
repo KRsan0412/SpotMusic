@@ -66,7 +66,7 @@ public final class MainActivity extends Activity {
 
         var connection = card(page, "서버 연결");
         connection.addView(label("Bedrock에서 바로 연결하려면 도우미에서 먼저 숫자 코드를 받으세요.", 14, false));
-        server = text("서버의 HTTPS 주소", false);
+        server = text("HTTPS 주소 또는 Android 공유 링크", false);
         server.setText(getSharedPreferences("settings", 0).getString("server", ""));
         connection.addView(server);
         shortLink = button("숫자 코드 받기", true);
@@ -140,6 +140,32 @@ public final class MainActivity extends Activity {
         erase.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage("이 휴대전화에 저장한 키를 삭제할까요?")
             .setNegativeButton("취소", null).setPositiveButton("삭제", (dialog, which) -> store(true)).show());
         render();
+        readServerLink(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        readServerLink(intent);
+    }
+
+    private void readServerLink(Intent intent) {
+        var link = intent == null ? null : intent.getData();
+        if (link == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || !link.isHierarchical()
+            || !"spotmusic".equals(link.getScheme()) || !"server".equals(link.getAuthority())) return;
+        if (BridgeService.snapshot.running) {
+            new AlertDialog.Builder(this).setMessage("다른 서버에 연결하려면 현재 연결을 먼저 끊으세요.")
+                .setPositiveButton("확인", null).show();
+            return;
+        }
+        try {
+            String address = link.getQueryParameter("origin");
+            if (address == null || address.length() > 500) throw new IllegalArgumentException();
+            server.setText(Transport.origin(address).toString());
+        } catch (IllegalArgumentException error) {
+            new AlertDialog.Builder(this).setMessage("SpotMusic 서버 주소를 확인할 수 없습니다.")
+                .setPositiveButton("확인", null).show();
+        }
     }
 
     @Override protected void onStart() { super.onStart(); ui.post(repaint); }
@@ -154,7 +180,7 @@ public final class MainActivity extends Activity {
                 if (fields.length != 2 || !fields[1].matches("[A-Za-z0-9_-]{32}")) throw new IllegalArgumentException();
                 address = fields[0];
             }
-            var origin = Transport.origin(address);
+            var origin = shortPair ? Transport.sharedOrigin(address) : Transport.origin(address);
             getSharedPreferences("settings", 0).edit().putString("server", origin.toString()).apply();
             server.setText(origin.toString());
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
