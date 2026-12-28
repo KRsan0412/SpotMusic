@@ -12,12 +12,12 @@ final class FirstRunGuide {
 
     static Component invitation() {
         return action("[SpotMusic 시작 가이드]", ClickEvent.runCommand("/lyrics first"),
-            "클릭하여 Tailscale 설치부터 Windows 연결까지 보기")
+            "클릭하여 Tailscale 설치부터 도우미 연결까지 보기")
             .append(Component.text(" · /lyrics first", NamedTextColor.GRAY));
     }
 
     static void send(CommandSender sender, int port, boolean windowsServer) {
-        sender.sendMessage(Component.text("SpotMusic 시작 가이드 · 다른 PC의 Windows 도우미 연결", NamedTextColor.LIGHT_PURPLE));
+        sender.sendMessage(Component.text("SpotMusic 시작 가이드 · 다른 기기의 도우미 연결", NamedTextColor.LIGHT_PURPLE));
 
         sender.sendMessage(step("1. Paper 서버 PC에 Tailscale을 설치하고 로그인하세요."));
         sender.sendMessage(action("[Tailscale 다운로드]", ClickEvent.openUrl(DOWNLOAD), "클릭하여 다운로드 페이지 열기")
@@ -36,8 +36,8 @@ final class FirstRunGuide {
         sender.sendMessage(step("enabled: true · port: " + port + " · public-url: 'tailscale' ")
             .append(action("[YAML 복사]", ClickEvent.copyToClipboard(yaml), yaml)));
 
-        sender.sendMessage(step("4. 음악을 듣는 PC에서 SpotMusic Windows 도우미를 여세요. Minecraft에서 ")
-            .append(action("[/lyrics link]", ClickEvent.runCommand("/lyrics link"), "클릭하여 Windows 연결 코드 받기"))
+        sender.sendMessage(step("4. 음악을 듣는 기기에서 SpotMusic Windows 또는 Android 도우미를 여세요. Minecraft에서 ")
+            .append(action("[/lyrics link]", ClickEvent.runCommand("/lyrics link"), "클릭하여 연결 코드 받기"))
             .append(step("를 실행한 뒤, 받은 코드를 3분 안에 도우미에 붙여 넣으세요.")));
         sender.sendMessage(Component.text("Paper와 도우미가 같은 PC라면 기본 설정에서 4단계부터 진행할 수 있습니다.",
             NamedTextColor.GRAY));

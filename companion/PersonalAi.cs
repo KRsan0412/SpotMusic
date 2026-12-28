@@ -27,8 +27,11 @@ internal sealed class PersonalAi : IDisposable
     private readonly Queue<DateTime> recent = new Queue<DateTime>();
     private Task<Dictionary<string, object>> pending;
 
-    internal PersonalAi(Uri origin)
+    internal PersonalAi(Uri origin) { Reload(origin); }
+
+    internal void Reload(Uri origin)
     {
+        keys.Clear();
         if (origin.Scheme != Uri.UriSchemeHttps) return;
         foreach (string provider in Providers)
         {
@@ -40,12 +43,13 @@ internal sealed class PersonalAi : IDisposable
                 try { keys[provider] = Encoding.UTF8.GetString(raw); }
                 finally { Array.Clear(raw, 0, raw.Length); }
             }
-            catch (CryptographicException) { Console.WriteLine("Could not decrypt the local " + provider + " key."); }
-            catch (IOException) { Console.WriteLine("Could not read the local " + provider + " key."); }
-            catch (UnauthorizedAccessException) { Console.WriteLine("Could not read the local " + provider + " key."); }
+            catch (CryptographicException) { }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
-        if (keys.Count > 0) Console.WriteLine("Personal AI enabled on this PC for " + origin.Authority + ".");
     }
+
+    internal bool HasKey(string provider) { return keys.ContainsKey(provider); }
 
     internal void Attach(Dictionary<string, object> playback)
     {
@@ -207,64 +211,26 @@ internal sealed class PersonalAi : IDisposable
         }
     }
 
-    internal static int Configure(string provider, Uri origin, bool remove)
+    internal static void SaveKey(string provider, Uri origin, string value)
     {
         if (Array.IndexOf(Providers, provider) < 0 || origin.Scheme != Uri.UriSchemeHttps)
-        {
-            Console.WriteLine("Choose openai or gemini and the HTTPS origin from your SpotMusic link.");
-            return 1;
-        }
+            throw new ArgumentException("개인 키는 HTTPS 연결에서만 설정할 수 있습니다.");
+        string path = KeyPath(origin, provider);
+        if (value == null) { File.Delete(path); return; }
+        if (!Regex.IsMatch(value, "^[!-~]{8,300}$")) throw new ArgumentException("API 키 형식을 확인하세요.");
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        byte[] bytes = Encoding.UTF8.GetBytes(value);
+        byte[] encrypted;
+        try { encrypted = ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser); }
+        finally { Array.Clear(bytes, 0, bytes.Length); }
+        string temporary = path + "." + Guid.NewGuid().ToString("N");
         try
         {
-            string path = KeyPath(origin, provider);
-            if (remove)
-            {
-                File.Delete(path);
-                Console.WriteLine("Local key removed. Restart the helper to apply the change.");
-                return 0;
-            }
-            if (Console.IsInputRedirected)
-            {
-                Console.WriteLine("Enter the key in an interactive Windows terminal.");
-                return 1;
-            }
-            Console.Write("Enter your " + provider + " API key for " + origin.Authority + " (input is hidden): ");
-            var typed = new StringBuilder();
-            for (;;)
-            {
-                var key = Console.ReadKey(true);
-                if (key.Key == ConsoleKey.Enter) break;
-                if (key.Key == ConsoleKey.Escape) { Console.WriteLine(); return 1; }
-                if (key.Key == ConsoleKey.Backspace && typed.Length > 0) typed.Length--;
-                else if (!Char.IsControl(key.KeyChar) && typed.Length < 300) typed.Append(key.KeyChar);
-            }
-            Console.WriteLine();
-            if (!Regex.IsMatch(typed.ToString(), "^[!-~]{8,300}$"))
-            {
-                Console.WriteLine("The key format is invalid.");
-                return 1;
-            }
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
-            byte[] bytes = Encoding.UTF8.GetBytes(typed.ToString());
-            byte[] encrypted;
-            try { encrypted = ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser); }
-            finally { Array.Clear(bytes, 0, bytes.Length); typed.Clear(); }
-            string temporary = path + "." + Guid.NewGuid().ToString("N");
-            try
-            {
-                File.WriteAllBytes(temporary, encrypted);
-                if (File.Exists(path)) File.Replace(temporary, path, null);
-                else File.Move(temporary, path);
-            }
-            finally { if (File.Exists(temporary)) File.Delete(temporary); }
-            Console.WriteLine("Key encrypted on this PC. Restart the helper and connect with a new /lyrics link code.");
-            return 0;
+            File.WriteAllBytes(temporary, encrypted);
+            if (File.Exists(path)) File.Replace(temporary, path, null);
+            else File.Move(temporary, path);
         }
-        catch (Exception error)
-        {
-            Console.WriteLine("The local key could not be updated: " + error.GetType().Name + ".");
-            return 1;
-        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
     private static string KeyPath(Uri origin, string provider)

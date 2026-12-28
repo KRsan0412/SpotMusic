@@ -90,6 +90,30 @@ jobs:
               }
               if ($LASTEXITCODE -ne 0) { throw 'Could not publish the Windows helper release.' }
           }
-          $notes = "Paper 플러그인 $version`n`n[최신 Windows 도우미](https://github.com/$env:GITHUB_REPOSITORY/releases/download/windows-helper/SpotMusicWindows.exe)`n`n$marker"
+          $androidManifest = '.github/android-release.json'
+          if (Test-Path -LiteralPath $androidManifest) {
+              $android = Get-Content -LiteralPath $androidManifest -Raw | ConvertFrom-Json
+              if ($android.version -eq $version) {
+                  if ($android.blob -notmatch '^[a-f0-9]{40}$' -or $android.sha256 -notmatch '^[a-fA-F0-9]{64}$') {
+                      throw 'Invalid Android release manifest.'
+                  }
+                  $androidAsset = 'build/SpotMusicAndroid.apk'
+                  $encoded = gh api "repos/$env:GITHUB_REPOSITORY/git/blobs/$($android.blob)" --jq '.content'
+                  if ($LASTEXITCODE -ne 0) { throw 'Could not retrieve the signed Android APK.' }
+                  [IO.File]::WriteAllBytes((Join-Path (Get-Location) $androidAsset), [Convert]::FromBase64String(($encoded -join '')))
+                  if ((Get-FileHash -LiteralPath $androidAsset -Algorithm SHA256).Hash -ne $android.sha256) {
+                      throw 'Unexpected Android APK checksum.'
+                  }
+                  $assets += $androidAsset
+                  if ($releases | Where-Object tagName -eq 'android-helper') {
+                      gh release upload android-helper $androidAsset --clobber
+                  } else {
+                      gh release create android-helper $androidAsset --target $env:GITHUB_SHA `
+                          --title 'SpotMusic Android 도우미' --notes "Android companion built for SpotMusic $version." --latest=false
+                  }
+                  if ($LASTEXITCODE -ne 0) { throw 'Could not publish the Android helper release.' }
+              }
+          }
+          $notes = "Paper 플러그인 $version`n`n[최신 Windows 도우미](https://github.com/$env:GITHUB_REPOSITORY/releases/download/windows-helper/SpotMusicWindows.exe) · [최신 Android 도우미](https://github.com/$env:GITHUB_REPOSITORY/releases/download/android-helper/SpotMusicAndroid.apk)`n`n$marker"
           gh release create "v$version" @assets --target $env:GITHUB_SHA --title "SpotMusic $version" --notes $notes --latest
           if ($LASTEXITCODE -ne 0) { throw 'Could not publish the plugin release.' }

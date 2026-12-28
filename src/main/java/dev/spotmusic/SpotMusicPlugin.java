@@ -50,7 +50,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 public final class SpotMusicPlugin extends JavaPlugin implements Listener {
-    private static final List<String> ACTIONS = List.of("first", "link", "unlink", "find", "local", "demo", "start", "pause", "seek", "stop", "help", "contact", "reload");
+    private static final List<String> ACTIONS = List.of("first", "link", "pair", "unlink", "find", "local", "demo", "start", "pause", "seek", "stop", "help", "contact", "reload");
     private static final String GUIDE_PERMISSION = "spotmusic.setup";
     private static final String RELOAD_PERMISSION = "spotmusic.reload";
     private static final String GUIDE_PENDING = "first-run-guide-pending";
@@ -86,6 +86,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         Automatic automatic;
         long request;
         long linkRequest;
+        long lastMobilePair;
         LyricsTrack captionTrack;
         AiLyrics.Options captionOptions;
         long captionRevision;
@@ -96,6 +97,12 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         boolean translationReady;
         boolean pronunciationReady;
         boolean aiTestPending;
+        long companionConnection;
+        long companionCatalogRequest;
+        long lastCompanionCatalog;
+        AiLyrics.Engine companionCatalogEngine;
+        List<AiModelCatalog.Model> companionModels = List.of();
+        String companionStatus = "";
         final Set<Integer> captionBatches = new HashSet<>();
         final Map<Integer, Long> captionRetries = new HashMap<>();
         final Set<String> captionNotices = new HashSet<>();
@@ -237,6 +244,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "link" -> link(player);
+            case "pair" -> claimMobilePair(player, session, args);
             case "unlink" -> unlink(player, session);
             case "find" -> find(player, session, String.join(" ", Arrays.copyOfRange(args, 1, args.length)));
             case "local" -> {
@@ -663,11 +671,29 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             }));
     }
 
+    private void claimMobilePair(Player player, Session session, String[] args) {
+        if (args.length != 2 || !args[1].matches("[0-9]{8}")) {
+            message(player, "Android 도우미에서 받은 숫자 8자리를 /lyrics pair 뒤에 입력하세요.", NamedTextColor.YELLOW);
+            return;
+        }
+        long now = System.nanoTime();
+        if (session.lastMobilePair != 0 && now - session.lastMobilePair < Duration.ofSeconds(3).toNanos()) {
+            message(player, "잠시 후 다시 시도하세요.", NamedTextColor.YELLOW);
+            return;
+        }
+        session.lastMobilePair = now;
+        if (bridge == null || !bridge.claimMobilePair(player.getUniqueId(), args[1])) {
+            message(player, "연결 코드를 확인할 수 없습니다. Android 도우미에서 새 코드를 발급하세요.", NamedTextColor.YELLOW);
+            return;
+        }
+        message(player, "연결 코드를 확인했습니다. Android 도우미가 자동으로 연결됩니다.", NamedTextColor.GREEN);
+    }
+
     private void sendInvitation(Player player, URI address) {
         String code = bridge.invitation(player.getUniqueId(), address);
-        player.sendMessage(Component.text("[Windows 연결 코드 복사]", NamedTextColor.LIGHT_PURPLE)
+        player.sendMessage(Component.text("[도우미 연결 코드 복사]", NamedTextColor.LIGHT_PURPLE)
             .clickEvent(ClickEvent.copyToClipboard(code))
-            .append(Component.text(" 3분 안에 SpotMusic Windows 도우미에 붙여 넣으세요.", NamedTextColor.GRAY)));
+            .append(Component.text(" 3분 안에 SpotMusic Windows 또는 Android 도우미에 붙여 넣으세요.", NamedTextColor.GRAY)));
     }
 
     void unlink(Player player, Session session) {
@@ -696,7 +722,17 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     private void observeWindows(Player player, Session session, long now) {
         if (bridge == null) return;
         PlaybackBridge.State state = bridge.state(player.getUniqueId(), now);
-        if (state == null) return;
+        if (state == null) {
+            if (session.automatic != null) {
+                session.automatic = null;
+                session.playback = null;
+                session.displays.clear(player);
+                refreshMenu(player, session);
+                message(player, "SpotMusic 도우미 연결이 해제되었습니다.", NamedTextColor.GRAY);
+            }
+            return;
+        }
+        if (state.companion()) syncCompanion(player, session, state);
         if (session.automatic == null) {
             session.automatic = new Automatic();
             session.playback = null;
@@ -740,6 +776,74 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             automatic.pendingLyrics = null;
             applyAutomaticTrack(player, session, automatic, pendingLyrics);
         }
+    }
+
+    private void syncCompanion(Player player, Session session, PlaybackBridge.State state) {
+        UUID playerId = player.getUniqueId();
+        long sequence = state.sequence();
+        if (session.companionConnection != sequence) {
+            session.companionConnection = sequence;
+            session.companionCatalogRequest++;
+            session.companionCatalogEngine = null;
+            session.companionModels = List.of();
+            session.companionStatus = "";
+        }
+        var control = bridge.takeControl(playerId, sequence);
+        if (control != null) {
+            var engine = "gemini".equals(control.engine()) ? AiLyrics.Engine.GEMINI : AiLyrics.Engine.OPENAI;
+            switch (control.action()) {
+                case "models" -> loadCompanionModels(player, session, engine);
+                case "test" -> {
+                    if (session.preferences.engine == engine) testAiConnection(player);
+                    else session.companionStatus = "선택한 AI 제공자를 먼저 적용하세요.";
+                }
+                case "select" -> {
+                    var model = session.companionCatalogEngine == engine ? session.companionModels.stream()
+                        .filter(entry -> entry.id().equals(control.model())).findFirst().orElse(null) : null;
+                    if (model != null || control.model().isEmpty() || "default".equals(control.model())) {
+                        session.preferences.engine = engine;
+                        if (!control.model().isEmpty()) session.preferences.setAiModel(engine, model);
+                        savePreferences(player, session.preferences);
+                        aiSettingsChanged(player);
+                        session.companionStatus = "AI 설정을 저장했습니다.";
+                        if (player.getOpenInventory().getTopInventory().getHolder() instanceof LyricsOptions menu) menu.refresh(this, player);
+                    }
+                }
+                default -> {}
+            }
+        }
+        var options = aiOptions(session.preferences);
+        bridge.companionSettings(playerId, sequence, Map.of("mode", personalAiKeys() ? "personal" : "shared",
+            "engine", options.engine().id(), "model", options.model(), "hasKey", hasAiKey(player, options.engine()),
+            "modelsEngine", session.companionCatalogEngine == null ? "" : session.companionCatalogEngine.id(),
+            "models", session.companionModels.stream().limit(200).map(AiModelCatalog.Model::id).toList(), "status", session.companionStatus));
+    }
+
+    private void loadCompanionModels(Player player, Session session, AiLyrics.Engine engine) {
+        long now = System.nanoTime();
+        if (session.lastCompanionCatalog != 0 && now - session.lastCompanionCatalog < Duration.ofSeconds(2).toNanos()) return;
+        session.lastCompanionCatalog = now;
+        session.companionCatalogEngine = engine;
+        session.companionModels = List.of();
+        long request = ++session.companionCatalogRequest;
+        if (!hasAiKey(player, engine)) {
+            session.companionStatus = aiKeyHint(engine);
+            return;
+        }
+        session.companionStatus = "텍스트 모델 목록을 불러오는 중입니다.";
+        UUID id = player.getUniqueId();
+        long revision = aiRevision;
+        var result = personalAiKeys() ? modelCatalog.fetchLocal(bridge, id, engine) : modelCatalog.fetch(engine, sharedAiKey(engine));
+        result.whenComplete((models, error) -> onServer(() -> {
+            if (sessions.get(id) != session || request != session.companionCatalogRequest || revision != aiRevision) return;
+            if (error != null) {
+                var cause = lookupCause(error);
+                session.companionStatus = cause instanceof AiLyrics.Failure ? cause.getMessage() : "모델 목록을 불러오지 못했습니다.";
+                return;
+            }
+            session.companionModels = models.stream().limit(200).toList();
+            session.companionStatus = "텍스트 모델 " + session.companionModels.size() + "개를 불러왔습니다.";
+        }));
     }
 
     private static boolean sameTrack(LyricsLibrary.Query first, LyricsLibrary.Query next) {
@@ -969,7 +1073,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     }
 
     private String aiKeyHint(AiLyrics.Engine engine) {
-        return personalAiKeys() ? "HTTPS로 연결한 Windows 도우미에 " + engine.label + " 개인 키를 설정하세요."
+        return personalAiKeys() ? "HTTPS로 연결한 SpotMusic 도우미에 " + engine.label + " 개인 키를 설정하세요."
             : engine.label + " 공용 API 키를 먼저 설정하세요.";
     }
 
@@ -1054,11 +1158,9 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         if (personalAiKeys()) {
             URI origin = bridge == null ? null : bridge.origin(player.getUniqueId());
             if (origin == null || !"https".equalsIgnoreCase(origin.getScheme())) {
-                message(player, "먼저 HTTPS 주소로 /lyrics link를 연결하세요. 연결 후 여기서 개인 키 설정 명령을 확인할 수 있습니다.", NamedTextColor.YELLOW);
+                message(player, "먼저 HTTPS 주소로 /lyrics link를 연결한 뒤 도우미의 AI 설정에서 개인 키를 저장하세요.", NamedTextColor.YELLOW);
             } else {
-                String command = ".\\SpotMusicWindows.exe --set-key " + engine.id() + " " + origin.toASCIIString();
-                message(player, "플레이어 PC의 PowerShell에서 Windows 도우미가 있는 폴더를 열고 실행하세요.", NamedTextColor.GRAY);
-                player.sendMessage(Component.text(command, NamedTextColor.LIGHT_PURPLE).clickEvent(ClickEvent.copyToClipboard(command)));
+                message(player, "Windows 또는 Android 도우미의 AI 설정에서 " + engine.label + "을 선택하고 개인 키를 저장하세요.", NamedTextColor.GRAY);
             }
             return;
         }
@@ -1147,22 +1249,22 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     }
 
     void testAiConnection(Player player) {
+        Session session = session(player);
         if (!canEditAiKey(player)) {
-            message(player, "서버 관리자만 AI 연결을 테스트할 수 있습니다.", NamedTextColor.RED);
+            aiTestStatus(player, session, "서버 관리자만 공용 AI 연결을 테스트할 수 있습니다.", NamedTextColor.RED);
             return;
         }
-        Session session = session(player);
         if (session.aiTestPending) return;
         AiLyrics.Options options = aiOptions(session.preferences);
         if (!hasAiKey(player, options.engine())) {
-            message(player, aiKeyHint(options.engine()), NamedTextColor.YELLOW);
+            aiTestStatus(player, session, aiKeyHint(options.engine()), NamedTextColor.YELLOW);
             return;
         }
         session.aiTestPending = true;
         UUID id = player.getUniqueId();
         long revision = aiRevision;
         long connection = localAiConnection(player, options.engine());
-        message(player, "AI 연결 확인 중 · " + options.engine().label + " · " + options.model(), NamedTextColor.GRAY);
+        aiTestStatus(player, session, "AI 연결 확인 중 · " + options.engine().label + " · " + options.model(), NamedTextColor.GRAY);
         var test = personalAiKeys() ? AiLyrics.localRequest(bridge, id, AiLyrics.probeOptions(options), List.of("The blue light is on."))
             : ai.check(options, revision, null, sharedAiKey(options.engine()));
         test.whenComplete((result, error) -> onServer(() -> {
@@ -1173,13 +1275,18 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             if (error != null) {
                 Throwable cause = lookupCause(error);
                 String detail = cause instanceof AiLyrics.Failure ? cause.getMessage() : "요청을 완료하지 못했습니다.";
-                message(online, "AI 연결 실패 · " + detail, NamedTextColor.YELLOW);
+                aiTestStatus(online, session, "AI 연결 실패 · " + detail, NamedTextColor.YELLOW);
             } else if (result.captions().values().stream().noneMatch(caption -> !caption.translation().isBlank())) {
-                message(online, "AI 연결은 성공했지만 테스트 문장의 번역이 비어 있습니다.", NamedTextColor.YELLOW);
+                aiTestStatus(online, session, "AI 연결은 성공했지만 테스트 문장의 번역이 비어 있습니다.", NamedTextColor.YELLOW);
             } else {
-                message(online, "AI 연결·번역 성공 · " + result.model(), NamedTextColor.GREEN);
+                aiTestStatus(online, session, "AI 연결·번역 성공 · " + result.model(), NamedTextColor.GREEN);
             }
         }));
+    }
+
+    private static void aiTestStatus(Player player, Session session, String text, NamedTextColor color) {
+        session.companionStatus = text;
+        message(player, text, color);
     }
 
     private AiLyrics.Options aiOptions(PlayerPreferences preferences) {
@@ -1418,6 +1525,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         if (player.hasPermission(RELOAD_PERMISSION)) message(player, "/lyrics reload — SpotMusic 설정 다시 불러오기", NamedTextColor.GRAY);
         if (player.hasPermission(CONTACT_PERMISSION)) message(player, "/lyrics contact — 서버의 LRCLIB 연락처 설정", NamedTextColor.GRAY);
         message(player, "/lyrics link · /lyrics unlink — Windows 자동 싱크 연결 · 해제", NamedTextColor.GRAY);
+        message(player, "/lyrics pair 숫자코드 — Android 도우미의 짧은 연결 코드 확인", NamedTextColor.GRAY);
         message(player, "/lyrics find 제목 [| 가수] [| 앨범] [| 길이(초)] — LRCLIB에서 불러오기", NamedTextColor.GRAY);
         message(player, "/lyrics local 파일ID · /lyrics demo — 로컬 가사 · 데모", NamedTextColor.GRAY);
         message(player, "/lyrics start [초] · /lyrics pause · /lyrics seek <초> · /lyrics stop", NamedTextColor.GRAY);

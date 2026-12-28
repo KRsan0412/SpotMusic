@@ -1,6 +1,7 @@
 # SpotMusic
 
 [![Windows 도우미 다운로드](https://img.shields.io/badge/Windows-도우미%20다운로드-0078D4?logo=windows)](https://github.com/KRsan0412/SpotMusic/releases/download/windows-helper/SpotMusicWindows.exe)
+[![Android 도우미 다운로드](https://img.shields.io/badge/Android-도우미%20다운로드-296B46?logo=android)](https://github.com/KRsan0412/SpotMusic/releases/download/android-helper/SpotMusicAndroid.apk)
 
 Paper 26.4.1용 가사 표시 플러그인입니다. 현재 곡명은 닉네임 위에 `가수 - 곡 이름`으로 표시됩니다. 각 플레이어는 캐릭터 주변에 교대로 나타나는 가사와 다음 줄을 볼 수 있습니다. 가사와 곡명을 그리는 `TextDisplay`에는 히트박스가 없어 플레이어와 투사체가 그대로 통과합니다.
 
@@ -18,14 +19,18 @@ Paper 26.4.1용 가사 표시 플러그인입니다. 현재 곡명은 닉네임 
 
 `/lyrics contact`는 현재 설정 상태를 확인합니다. `/lyrics contact auto`는 직접 설정한 값을 지우고 서버 웹사이트 자동 감지로 돌아갑니다. LRCLIB는 요청을 식별하기 위해 앱 이름·버전과 웹사이트 주소 또는 이메일을 요구합니다. 일반 조회에는 API 키가 필요 없습니다. [LRCLIB API 문서](https://lrclib.net/docs)
 
-## Windows 자동 싱크
+## Windows 및 Android 자동 싱크
 
 1. 음악이 재생되는 Windows 10(1809 이상) 또는 11 PC에서 위 링크로 다운로드한 Windows 도우미 파일을 엽니다.
-2. Minecraft에서 `/lyrics link`를 입력하고 채팅의 **Windows 연결 코드 복사**를 클릭합니다. 3분 안에 도우미 창에 붙여 넣고 Enter를 누릅니다.
+2. Minecraft에서 `/lyrics link`를 입력하고 채팅의 **도우미 연결 코드 복사**를 클릭합니다. 3분 안에 앱에 붙여 넣고 **연결**을 누릅니다.
 3. 도우미를 열어 둔 상태에서 Spotify 데스크톱 앱이나 브라우저의 음악을 재생합니다. Windows가 곡 정보와 타임라인을 제공하면 SpotMusic은 재생, 일시정지, 곡 변경, 재생 위치 이동을 따라갑니다. Windows가 타임라인을 주지 않는 플레이어는 곡명 표시만 지원합니다. [Windows 미디어 세션 API](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)
-4. `/lyrics unlink`로 언제든 연결을 끊습니다. Minecraft에서 나가거나 서버가 재시작되면 Windows 도우미가 새 코드를 입력할 수 있는 화면으로 돌아옵니다. 같은 창에 새 `/lyrics link` 코드를 붙여 넣으세요. 잠깐 연결이 불안정할 때는 먼저 자동으로 다시 시도합니다.
+4. 앱의 **연결 끊기** 또는 Minecraft의 `/lyrics unlink`로 연결을 종료합니다. Minecraft에서 나가거나 서버가 재시작되면 새 코드로 다시 연결할 수 있습니다.
 
-기본적으로 Windows가 현재 재생 대상으로 선택한 앱을 따릅니다. 도우미가 있는 폴더의 PowerShell에서 `.\SpotMusicWindows.exe --source=Spotify`로 실행하면 이름에 `Spotify`가 들어가는 미디어 세션을 사용합니다. 웹 플레이어는 브라우저 이름으로 노출될 수 있으므로 기본 모드로 실행하세요. `--check`는 Windows의 재생 위치 제공 여부를 로컬에서 확인합니다. `--diagnose https://서버주소:8443`은 연결 코드 없이 도우미에서 HTTPS 브리지에 접근할 수 있는지 검사합니다.
+앱의 **음악 앱 필터**를 비워 두면 현재 재생 중인 미디어 세션을 자동으로 감지합니다. 특정 앱을 고르려면 앱 이름이나 패키지 이름의 일부를 입력합니다.
+
+Android 8 이상에서는 APK를 설치하고 앱의 **음악 감지를 위한 알림 접근 설정**에서 SpotMusic을 허용합니다. Android에 활성 미디어 세션을 제공하는 앱의 곡 정보와 재생 위치를 읽습니다. HTTPS 연결 코드를 붙여 넣고 연결하면 백그라운드에서 동기화되며, SpotMusic 알림의 **연결 끊기**로 종료할 수 있습니다. [Android MediaSessionManager](https://developer.android.com/reference/android/media/session/MediaSessionManager)
+
+**휴대전화에서 Minecraft Bedrock을 플레이하는 경우**에는 Android 도우미에 서버 운영자가 알려준 HTTPS 주소를 입력하고 **숫자 코드 받기**를 누릅니다. 앱이나 알림에 표시된 숫자 8자리를 Minecraft에서 `/lyrics pair 12345678`처럼 입력하면 백그라운드에서 연결됩니다. 채팅을 클릭하거나 도우미를 다시 열 필요 없이 연결할 수 있습니다. 코드는 3분 동안 한 번만 승인할 수 있고, 주소는 다음 연결을 위해 휴대전화에 저장됩니다.
 
 기본 연결 주소는 `http://127.0.0.1:8765`로, Paper와 도우미가 같은 PC에 있을 때 사용할 수 있습니다. 다른 PC에서는 도우미가 접속할 수 있는 HTTPS 주소가 필요합니다. SpotMusic은 로컬 HTTP 서버를 시작하고 설정된 HTTPS 주소를 연결 코드에 넣습니다. HTTPS 주소를 만드는 데 필요한 DNS, 인증서, 공유기 설정은 서버 운영 환경에서 구성합니다.
 
@@ -48,7 +53,7 @@ Paper 26.4.1용 가사 표시 플러그인입니다. 현재 곡명은 닉네임 
      public-url: 'tailscale'
    ```
 
-3. Minecraft에서 `/lyrics link`를 실행합니다. SpotMusic이 브리지로 연결된 공개 Funnel의 HTTPS 주소를 찾아 코드에 자동으로 넣습니다. 다른 PC에서는 기존 SpotMusic Windows 도우미에 그 코드만 붙여 넣습니다.
+3. Minecraft에서 `/lyrics link`를 실행합니다. SpotMusic이 공개 Funnel의 HTTPS 주소를 찾아 코드에 넣습니다. Windows 또는 Android 도우미에 이 코드를 붙여 넣습니다.
 
 서버에서 `tailscale funnel status`로 연결 주소를 확인할 수 있습니다. 이 구성에서 `8443`은 Tailscale이 제공하는 공개 HTTPS 포트이며, 공유기에서 열 필요가 없습니다. 이 Funnel을 끄려면 서버에서 `tailscale funnel --https=8443 off`를 실행합니다. 같은 PC에서만 쓰려면 `public-url: ''`로 돌아갑니다. [Funnel CLI 설명](https://tailscale.com/docs/reference/tailscale-cli/funnel)
 
@@ -108,15 +113,9 @@ playback-bridge:
 `/lyrics` → **AI 가사**에서 OpenAI 또는 Google Gemini를 선택합니다. OP는 **API 키 사용 방식**에서 서버 전체에 적용할 방식을 바꿀 수 있습니다. `config.yml`의 `ai.key-mode`에서도 설정할 수 있습니다.
 
 - **운영자 공용** (`shared`, 기본값)은 OP가 등록한 제공자별 키를 함께 사용합니다. 서버의 `OPENAI_API_KEY`나 `GEMINI_API_KEY` 환경 변수로 공용 키를 제공하면 게임에서 입력하거나 플러그인 파일에 저장할 필요가 없습니다. 게임에서 입력한 공용 키가 있으면 그 값을 먼저 사용합니다.
-- **플레이어별** (`personal`)은 각 플레이어의 Windows 도우미가 OpenAI 또는 Gemini에 직접 요청합니다. 개인 키는 플레이어 PC의 `%LOCALAPPDATA%\SpotMusic\keys`에 Windows 계정으로 암호화해 저장하며 Paper 서버로 전송하지 않습니다. 도우미와 Paper 사이에는 **HTTPS**로 가사 조각과 번역 결과를 주고받습니다. 키는 등록한 서버 주소에만 사용됩니다. 해당 서버에서 개인 키 사용을 허용하면 가사 번역이 본인 AI 계정의 사용량에 포함됩니다. [Windows 데이터 보호](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata)
+- **플레이어별** (`personal`)은 연결한 도우미가 OpenAI 또는 Gemini에 직접 요청합니다. 개인 키는 Windows 계정이나 Android Keystore로 암호화해 해당 기기에 저장하며 Paper 서버로 전송하지 않습니다. 서버와는 **HTTPS**로 가사 조각과 번역 결과를 주고받습니다. 키는 등록한 서버 주소에만 사용되며, 가사 번역은 본인 AI 계정의 사용량에 포함됩니다.
 
-**개인 키 등록**은 먼저 HTTPS 주소로 최신 Windows 도우미를 연결한 뒤 `/lyrics` → **AI 가사** → **내 API 키**를 클릭합니다. 표시된 명령을 클릭해 복사하고 도우미 파일이 있는 폴더의 PowerShell에서 실행합니다. 키 입력은 터미널에 표시되지 않습니다.
-
-```powershell
-.\SpotMusicWindows.exe --set-key openai https://서버주소:8443
-```
-
-Gemini 키는 `openai` 대신 `gemini`를 지정합니다. 키를 저장한 뒤 도우미를 다시 실행하고 `/lyrics link`로 연결한 다음 원하는 번역·발음을 켭니다. 키를 삭제하려면 같은 주소와 제공자로 `--clear-key`를 실행합니다. 이전 버전에서 게임 안에 입력한 개인 키는 자동으로 PC에 옮겨지지 않습니다. 기존 개인 키는 제공자에서 폐기하고 새 키를 발급받으세요. 운영자는 남아 있는 암호문을 지우려면 서버를 중지한 뒤 `ai-keys.yml`의 `keys.players` 항목을 삭제할 수 있습니다.
+**개인 키 등록**은 HTTPS로 연결한 도우미의 **AI 설정**에서 제공자를 골라 **키 저장**을 누릅니다. 같은 화면에서 키를 삭제하거나, 텍스트 모델을 불러와 선택하고 연결을 테스트할 수 있습니다. 도우미에서 적용한 제공자와 모델은 Minecraft의 `/lyrics`에도 반영됩니다. Windows 도우미에서 이전에 등록한 키는 같은 Windows 계정과 서버 주소에서 그대로 사용할 수 있습니다. 이전 버전에서 게임 안에 입력한 개인 키는 제공자에서 폐기하고 새 키를 등록하세요.
 
 **공용 키**를 게임에서 입력하면 서버 플러그인 폴더의 `plugins/SpotMusic/ai-keys.yml`에 AES-GCM으로 암호화해 저장합니다. 마스터 키는 기본적으로 같은 폴더의 `ai-master.key`에 생성됩니다. 두 파일을 읽을 수 있는 운영자는 공용 키를 복호화할 수 있습니다. 마스터 키를 파일 밖에 보관하려면 서버 환경 변수 `SPOTMUSIC_AI_MASTER_KEY`에 Base64로 인코딩한 32바이트 키를 설정하세요. 기존 암호문에 적용하려면 현재 `ai-master.key`와 동일한 값이 필요합니다.
 

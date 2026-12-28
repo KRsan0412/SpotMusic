@@ -12,6 +12,7 @@ import java.util.Base64;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -36,6 +37,7 @@ final class PlaybackBridge implements AutoCloseable {
     private final Map<String, Invitation> invitations = new HashMap<>();
     private final Map<UUID, Connection> players = new HashMap<>();
     private final Map<String, Connection> tokens = new HashMap<>();
+    private final Map<String, MobilePair> mobilePairs = new HashMap<>();
     private final HttpServer server;
     private final ThreadPoolExecutor executor;
     private URI publicUrl;
@@ -51,8 +53,21 @@ final class PlaybackBridge implements AutoCloseable {
         long clockEndMs() { return durationMs > 0 ? durationMs : MAX_TIME; }
     }
 
-    record State(Sample sample) {}
+    record State(Sample sample, long sequence, boolean companion) {}
+    record Control(String action, String engine, String model) {}
     private record Invitation(UUID player, URI origin, long expiresNanos) {}
+    private static final class MobilePair {
+        final String requestToken;
+        final URI origin;
+        final long expires;
+        String connectionToken;
+
+        MobilePair(String requestToken, URI origin, long expires) {
+            this.requestToken = requestToken;
+            this.origin = origin;
+            this.expires = expires;
+        }
+    }
     private record AiJob(String id, Map<String, Object> request, CompletableFuture<Map<?, ?>> result) {}
 
     private static final class Connection {
@@ -61,6 +76,9 @@ final class PlaybackBridge implements AutoCloseable {
         final long sequence;
         final ArrayDeque<AiJob> jobs = new ArrayDeque<>();
         Map<?, ?> localAi = Map.of();
+        Map<String, Object> settings = Map.of();
+        boolean companion;
+        Control control;
         Sample sample;
 
         Connection(String token, URI origin, long sequence) {
@@ -118,7 +136,20 @@ final class PlaybackBridge implements AutoCloseable {
             connection.sample = null;
             sample = null;
         }
-        return new State(sample);
+        return new State(sample, connection.sequence, connection.companion);
+    }
+
+    synchronized Control takeControl(UUID player, long sequence) {
+        Connection connection = players.get(player);
+        if (connection == null || connection.sequence != sequence) return null;
+        Control control = connection.control;
+        connection.control = null;
+        return control;
+    }
+
+    synchronized void companionSettings(UUID player, long sequence, Map<String, Object> settings) {
+        Connection connection = players.get(player);
+        if (connection != null && connection.sequence == sequence) connection.settings = settings;
     }
 
     synchronized void disconnect(UUID player) {
@@ -173,22 +204,86 @@ final class PlaybackBridge implements AutoCloseable {
         try (exchange) {
             if (!accept(exchange, "pair")) return;
             String code = bearer(exchange);
-            if (code == null) {
-                send(exchange, 401, "{}");
+            byte[] body = exchange.getRequestBody().readNBytes(1025);
+            if (body.length > 1024) { send(exchange, 413, "{}"); return; }
+            try {
+                Object value = body.length == 0 ? Map.of() : new JSONParser().parse(new String(body, StandardCharsets.UTF_8));
+                if (value instanceof Map<?, ?> data) {
+                    if ("mobile-start".equals(data.get("flow"))) {
+                        var response = startMobilePair(LyricsTrack.string(data.get("origin")));
+                        send(exchange, response.status(), response.body());
+                        return;
+                    }
+                    if ("mobile-poll".equals(data.get("flow"))) {
+                        var response = pollMobilePair(code);
+                        send(exchange, response.status(), response.body());
+                        return;
+                    }
+                    if ("mobile-cancel".equals(data.get("flow"))) {
+                        cancelMobilePair(code);
+                        send(exchange, 204, "{}");
+                        return;
+                    }
+                }
+            } catch (ParseException | IllegalArgumentException error) {
+                send(exchange, 400, "{}");
                 return;
             }
+            if (code == null) { send(exchange, 401, "{}"); return; }
             String token = redeem(code);
             if (token == null) send(exchange, 401, "{}");
             else send(exchange, 200, "{\"token\":\"" + token + "\"}");
         }
     }
 
+    private synchronized Update startMobilePair(String address) {
+        URI origin = validatePublicUrl(address);
+        if (origin == null) return new Update(400, "{}");
+        long now = System.nanoTime();
+        mobilePairs.values().removeIf(pair -> now - pair.expires >= 0);
+        if (mobilePairs.size() >= 128) return new Update(429, "{}");
+        String pin;
+        do pin = String.format(Locale.ROOT, "%08d", random.nextInt(100_000_000));
+        while (mobilePairs.containsKey(pin));
+        String secret = token(32);
+        mobilePairs.put(pin, new MobilePair(secret, origin, now + CODE_LIFETIME));
+        return new Update(200, JSONValue.toJSONString(Map.of("pin", pin, "requestToken", secret)));
+    }
+
+    synchronized boolean claimMobilePair(UUID player, String pin) {
+        MobilePair pending = mobilePairs.get(pin);
+        if (pending == null || pending.connectionToken != null || System.nanoTime() - pending.expires >= 0) return false;
+        pending.connectionToken = connect(player, pending.origin);
+        return true;
+    }
+
+    private synchronized Update pollMobilePair(String secret) {
+        if (secret == null) return new Update(401, "{}");
+        for (var pair : mobilePairs.values()) {
+            if (!pair.requestToken.equals(secret)) continue;
+            if (System.nanoTime() - pair.expires >= 0) return new Update(410, "{}");
+            if (pair.connectionToken == null) return new Update(204, "{}");
+            return tokens.containsKey(pair.connectionToken)
+                ? new Update(200, JSONValue.toJSONString(Map.of("token", pair.connectionToken))) : new Update(410, "{}");
+        }
+        return new Update(410, "{}");
+    }
+
+    private synchronized void cancelMobilePair(String secret) {
+        if (secret == null) return;
+        mobilePairs.values().removeIf(pair -> pair.requestToken.equals(secret));
+    }
+
     private synchronized String redeem(String code) {
         Invitation invite = invitations.remove(code);
         if (invite == null || System.nanoTime() - invite.expiresNanos() >= 0) return null;
-        disconnect(invite.player());
-        Connection connection = new Connection(token(32), invite.origin(), ++connectionSequence);
-        players.put(invite.player(), connection);
+        return connect(invite.player(), invite.origin());
+    }
+
+    private String connect(UUID player, URI origin) {
+        disconnect(player);
+        Connection connection = new Connection(token(32), origin, ++connectionSequence);
+        players.put(player, connection);
         tokens.put(connection.token, connection);
         return connection.token;
     }
@@ -198,7 +293,7 @@ final class PlaybackBridge implements AutoCloseable {
             if (!accept(exchange, "playback")) return;
             String token = bearer(exchange);
             int status = permitted(token, System.nanoTime());
-            if (status != 204) {
+            if (status == 401) {
                 send(exchange, status, "{}");
                 return;
             }
@@ -228,25 +323,43 @@ final class PlaybackBridge implements AutoCloseable {
     private record Update(int status, String body) {}
 
     private synchronized Update update(String token, Sample sample, Map<?, ?> data) {
-        int status = permitted(token, sample.receivedNanos());
-        if (status != 204) return new Update(status, "{}");
         Connection connection = tokens.get(token);
-        connection.sample = sample;
-        if (!"https".equalsIgnoreCase(connection.origin.getScheme()) || !(data.get("localAi") instanceof Map<?, ?> capabilities)) {
-            connection.localAi = Map.of();
+        if (connection == null) return new Update(401, "{}");
+        if (Boolean.TRUE.equals(data.get("disconnect"))) {
+            tokens.remove(token);
+            players.values().remove(connection);
             cancelJobs(connection);
             return new Update(204, "{}");
         }
-        connection.localAi = capabilities;
-        connection.jobs.removeIf(job -> job.result().isDone());
-        AiJob job = connection.jobs.peekFirst();
-        if (job != null && data.get("aiReply") instanceof Map<?, ?> reply && job.id().equals(reply.get("id"))) {
-            connection.jobs.removeFirst();
-            job.result().complete(reply);
-            job = connection.jobs.peekFirst();
+        int status = permitted(token, sample.receivedNanos());
+        if (status != 204) return new Update(status, "{}");
+        connection.sample = sample;
+        connection.companion = Boolean.TRUE.equals(data.get("companion"));
+        if (connection.companion && data.get("control") instanceof Map<?, ?> control) {
+            String action = LyricsTrack.string(control.get("action"));
+            String engine = LyricsTrack.string(control.get("engine"));
+            String model = LyricsTrack.string(control.get("model"));
+            if (action.matches("models|select|test") && engine.matches("openai|gemini") && model.length() <= 256) {
+                connection.control = new Control(action, engine, model);
+            }
         }
-        return job == null ? new Update(204, "{}")
-            : new Update(200, JSONValue.toJSONString(Map.of("aiJob", Map.of("id", job.id(), "request", job.request()))));
+        var response = new HashMap<String, Object>();
+        if (connection.companion) response.put("settings", connection.settings);
+        if (!"https".equalsIgnoreCase(connection.origin.getScheme()) || !(data.get("localAi") instanceof Map<?, ?> capabilities)) {
+            connection.localAi = Map.of();
+            cancelJobs(connection);
+        } else {
+            connection.localAi = capabilities;
+            connection.jobs.removeIf(job -> job.result().isDone());
+            AiJob job = connection.jobs.peekFirst();
+            if (job != null && data.get("aiReply") instanceof Map<?, ?> reply && job.id().equals(reply.get("id"))) {
+                connection.jobs.removeFirst();
+                job.result().complete(reply);
+                job = connection.jobs.peekFirst();
+            }
+            if (job != null) response.put("aiJob", Map.of("id", job.id(), "request", job.request()));
+        }
+        return response.isEmpty() ? new Update(204, "{}") : new Update(200, JSONValue.toJSONString(response));
     }
 
     private static Sample parse(Map<?, ?> data) {
@@ -304,6 +417,7 @@ final class PlaybackBridge implements AutoCloseable {
         executor.shutdownNow();
         synchronized (this) {
             invitations.clear();
+            mobilePairs.clear();
             players.values().forEach(PlaybackBridge::cancelJobs);
             players.clear();
             tokens.clear();
