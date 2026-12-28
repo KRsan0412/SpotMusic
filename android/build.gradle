@@ -1,0 +1,28 @@
+plugins {
+    id 'com.android.application' version '9.3.1'
+}
+
+android {
+    namespace 'dev.spotmusic.companion'
+    compileSdk 37
+
+    defaultConfig {
+        applicationId 'dev.spotmusic.companion'
+        minSdk 26
+        targetSdk 36
+        versionCode 192
+        versionName '1.9.2'
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.setSrcDirs(['src'])
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}

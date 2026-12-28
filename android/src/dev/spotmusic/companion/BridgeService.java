@@ -120,7 +120,11 @@ public final class BridgeService extends Service {
             while (!stopRequested) {
                 JSONObject payload;
                 boolean mediaPermission = true;
-                try { payload = MediaAccess.sample(this, getSharedPreferences("settings", 0).getString("source", "")); }
+                var preferences = getSharedPreferences("settings", 0);
+                try {
+                    mediaPermission = preferences.getBoolean("media-disclosure", false);
+                    payload = mediaPermission ? MediaAccess.sample(this, preferences.getString("source", "")) : new JSONObject();
+                }
                 catch (SecurityException denied) { payload = new JSONObject(); mediaPermission = false; }
                 catch (Exception interrupted) { payload = new JSONObject(); }
                 String title = payload.optString("title");

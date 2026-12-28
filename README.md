@@ -30,6 +30,8 @@ Paper 26.4.1용 가사 표시 플러그인입니다. 현재 곡명은 닉네임 
 
 Android 8 이상에서는 APK를 설치하고 앱의 **음악 감지를 위한 알림 접근 설정**에서 SpotMusic을 허용합니다. Android에 활성 미디어 세션을 제공하는 앱의 곡 정보와 재생 위치를 읽습니다. HTTPS 연결 코드를 붙여 넣고 연결하면 백그라운드에서 동기화되며, SpotMusic 알림의 **연결 끊기**로 종료할 수 있습니다. [Android MediaSessionManager](https://developer.android.com/reference/android/media/session/MediaSessionManager)
 
+Play Protect가 GitHub APK를 **기기 보호를 위해 차단**했다고 표시할 수 있습니다. Android의 다른 앱 재생 상태를 감지하는 데 사용하는 알림 접근 권한에 적용되는 설치 제한입니다. [Google Play Protect 개발자 안내](https://developers.google.com/android/play-protect/warning-dev-guidance) · [Android 개인정보 처리방침](android/PRIVACY.md)
+
 **휴대전화에서 Minecraft Bedrock을 플레이하는 경우**에는 운영자가 Minecraft에서 `/lyrics android`로 받은 공유 링크를 친구에게 한 번 보내면 됩니다. 휴대전화 브라우저에서 링크를 열고 **Android 도우미 열기**를 누르면 복잡한 Funnel 주소가 자동으로 채워집니다. 메신저 내부 브라우저에서 앱이 열리지 않으면 Chrome에서 링크를 열거나 공유 링크를 도우미의 서버 주소 칸에 그대로 붙여 넣으세요.
 
 도우미에서 **숫자 코드 받기**를 누른 뒤 Minecraft에 들어갑니다. 앱이나 알림에 표시된 숫자 8자리를 Minecraft에서 `/lyrics pair 12345678`처럼 입력하면 백그라운드에서 연결됩니다. 코드는 3분 동안 한 번만 승인할 수 있고, 주소는 다음 연결을 위해 휴대전화에 저장됩니다.

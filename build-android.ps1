@@ -1,11 +1,17 @@
 param(
     [string]$Sdk = $env:ANDROID_HOME,
     [string]$SigningKey = '',
-    [string]$OutputName = 'SpotMusicAndroid-1.9.1.apk'
+    [string]$OutputName = ''
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $Sdk) { $Sdk = Join-Path $env:LOCALAPPDATA 'Android/Sdk' }
+$manifest = Join-Path $PSScriptRoot 'android/AndroidManifest.xml'
+if (-not $OutputName) {
+    [xml]$descriptor = Get-Content -LiteralPath $manifest -Raw
+    $version = $descriptor.DocumentElement.GetAttribute('versionName', 'http://schemas.android.com/apk/res/android')
+    $OutputName = "SpotMusicAndroid-$version.apk"
+}
 if ($OutputName -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*\.apk$') { throw 'Invalid APK file name.' }
 $sdkTools = Join-Path $Sdk 'build-tools/36.0.0'
 $platform = Get-ChildItem -LiteralPath (Join-Path $Sdk 'platforms') -Directory |
@@ -32,7 +38,7 @@ $env:JAVA_HOME = $javaHome
 if ($LASTEXITCODE -ne 0) { throw 'Android class packaging failed.' }
 & (Join-Path $sdkTools 'd8.bat') --release --min-api 26 --lib $androidJar --output $work $bytecode
 if ($LASTEXITCODE -ne 0) { throw 'DEX compilation failed.' }
-& (Join-Path $sdkTools 'aapt2.exe') link -I $androidJar --manifest (Join-Path $PSScriptRoot 'android/AndroidManifest.xml') -o $raw
+& (Join-Path $sdkTools 'aapt2.exe') link -I $androidJar --manifest $manifest --min-sdk-version 26 --target-sdk-version 36 -o $raw
 if ($LASTEXITCODE -ne 0) { throw 'Android resource packaging failed.' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::Open($raw, [IO.Compression.ZipArchiveMode]::Update)

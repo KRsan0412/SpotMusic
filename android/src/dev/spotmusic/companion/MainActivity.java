@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -103,7 +104,11 @@ public final class MainActivity extends Activity {
         media.addView(filter);
         var permission = button("음악 감지를 위한 알림 접근 설정", false);
         media.addView(permission);
-        permission.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        permission.setOnClickListener(v -> showMediaDisclosure());
+        var privacy = button("개인정보 처리방침", false);
+        media.addView(privacy);
+        privacy.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
+            "https://github.com/KRsan0412/SpotMusic/blob/main/android/PRIVACY.md"))));
 
         var ai = card(page, "AI 설정");
         aiMode = label("서버에 연결하면 AI 설정을 불러옵니다.", 14, false);
@@ -170,6 +175,18 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStart() { super.onStart(); ui.post(repaint); }
     @Override protected void onStop() { ui.removeCallbacks(repaint); super.onStop(); }
+
+    private void showMediaDisclosure() {
+        new AlertDialog.Builder(this).setTitle("음악 감지에 사용하는 정보")
+            .setMessage("SpotMusic은 알림 접근 권한으로 Android의 활성 미디어 세션을 찾습니다. 음악 알림 본문이나 다른 알림은 읽지 않습니다.\n\n"
+                + "연결 중에는 곡 제목, 가수, 앨범, 길이, 재생 상태와 위치를 선택한 Minecraft 서버에 HTTPS로 보냅니다. "
+                + "음악 감지는 선택 사항이며, 앱에서 연결을 끊거나 Android 설정에서 알림 접근을 언제든 해제할 수 있습니다.")
+            .setNegativeButton("취소", null)
+            .setPositiveButton("동의하고 설정 열기", (dialog, which) -> {
+                getSharedPreferences("settings", 0).edit().putBoolean("media-disclosure", true).apply();
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            }).show();
+    }
 
     private void connect(boolean shortPair) {
         String value = (shortPair ? server : code).getText().toString().trim();
