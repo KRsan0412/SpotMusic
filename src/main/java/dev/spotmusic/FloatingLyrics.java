@@ -46,7 +46,7 @@ final class FloatingLyrics {
         }
     }
 
-    private record Scroll(long start, Pose incoming, Pose outgoing, Component outgoingText) {}
+    private record Scroll(long start, Pose incoming, Pose outgoing, Component outgoingText, int outgoingIndex) {}
 
     FloatingLyrics(Plugin plugin) {
         this.plugin = plugin;
@@ -132,18 +132,23 @@ final class FloatingLyrics {
             resetScroll();
             if (fixed) {
                 placeFixed(current, player, activeText, new Pose(0, 0, 1, 255), angle, distance, scale, lyricAudience);
+                current.lyricIndex = activeIndex;
                 next.remove();
                 return;
             }
             place(current, base, activeText, scale, distance, angle + (around ? 1.85 : 0.25), eye + 0.06, 255, lyricAudience);
             place(next, base, previewText, scale * 0.75f, distance, angle - (around ? 2.20 : 0.30), eye - 0.56, 220, lyricAudience);
+            current.lyricIndex = activeIndex;
+            next.lyricIndex = EMPTY.equals(previewText) ? -1 : upcoming;
             return;
         }
         double offset = fixed ? 0 : (around ? 1.90 : 0.29) + Math.sin(seconds * Math.PI * 0.6) * 0.04;
         double height = fixed ? 0 : 0.13 + Math.sin(seconds * Math.PI * 0.7) * 0.06;
-        Pose resting = new Pose(offset, height, 1, 255);
-        Pose waiting = new Pose(offset, height - 0.63, 0.76f, 205);
-        Pose exiting = new Pose(offset, height + 0.67, 0.82f, 4);
+        boolean follow = preferences.placement == PlayerPreferences.Placement.FOLLOW;
+        int side = (Math.max(0, activeIndex >= 0 ? activeIndex : upcoming - 1) & 1) == 0 ? 1 : -1;
+        int nextSide = (upcoming & 1) == 0 ? 1 : -1;
+        Pose resting = new Pose(follow ? side * offset : offset, height, 1, 255);
+        Pose waiting = new Pose(follow ? nextSide * offset : offset, height - 0.63, 0.76f, 205);
         boolean continuous = renderedTrack == playback.track && renderedPlacement == preferences.placement
             && position >= renderedPosition && position - renderedPosition <= 400
             && (current.position == null || current.position.getWorld() == base.getWorld());
@@ -157,13 +162,15 @@ final class FloatingLyrics {
                     && !LyricsTrack.isInstrumental(playback.track.lines().get(renderedLine).text())) {
                 // Move the existing displays with their lyrics as they change roles.
                 Component outgoing = current.text;
-                Pose incoming = nextPose == null ? new Pose(offset, height - 0.43, 0.86f, 65) : nextPose;
+                Pose incoming = nextPose == null || next.lyricIndex != activeIndex || next.entity == null
+                    ? new Pose(resting.angle(), height - 0.43, 0.86f, 65) : nextPose;
+                if (next.lyricIndex != activeIndex) next.remove();
                 trail.remove();
                 Slot spare = trail;
                 trail = current;
                 current = next;
                 next = spare;
-                scroll = new Scroll(position, incoming, currentPose, outgoing);
+                scroll = new Scroll(position, incoming, currentPose, outgoing, renderedLine);
             } else {
                 scroll = null;
                 trail.remove();
@@ -178,17 +185,23 @@ final class FloatingLyrics {
         double ease = fraction * fraction * (3 - 2 * fraction);
         currentPose = scroll == null ? resting : scroll.incoming().to(resting, ease);
         placeLyric(current, player, base, activeText, currentPose, angle, distance, scale, fixed, lyricAudience);
+        current.lyricIndex = activeIndex;
         if (scroll != null && fraction < 1) {
+            Pose exiting = new Pose(scroll.outgoing().angle(), height + 0.67, 0.82f, 4);
             placeLyric(trail, player, base, scroll.outgoingText(), scroll.outgoing().to(exiting, ease),
                 angle, distance, scale, fixed, lyricAudience);
+            trail.lyricIndex = scroll.outgoingIndex();
         } else if (scroll != null) {
             trail.remove();
             scroll = null;
         }
         nextPose = fixed || EMPTY.equals(previewText) ? null
-            : new Pose(offset, waiting.height() - 0.16 * (1 - ease), waiting.size(), (int) lerp(28, waiting.opacity(), ease));
+            : new Pose(waiting.angle(), waiting.height() - 0.16 * (1 - ease), waiting.size(), (int) lerp(28, waiting.opacity(), ease));
         if (nextPose == null) next.remove();
-        else placeLyric(next, player, base, previewText, nextPose, angle, distance, scale, false, lyricAudience);
+        else {
+            placeLyric(next, player, base, previewText, nextPose, angle, distance, scale, false, lyricAudience);
+            next.lyricIndex = upcoming;
+        }
     }
 
     private static double lerp(double from, double to, double fraction) {
@@ -308,6 +321,7 @@ final class FloatingLyrics {
         private Location position;
         private float scale;
         private int opacity;
+        private int lyricIndex = -1;
 
         void update(Location target, Component content, float size, float range, int alpha, boolean seeThrough, Set<Player> audience) {
             boolean spawned = entity == null || !entity.isValid() || entity.getWorld() != target.getWorld();
@@ -366,6 +380,7 @@ final class FloatingLyrics {
             position = null;
             scale = 0;
             opacity = -1;
+            lyricIndex = -1;
         }
     }
 }

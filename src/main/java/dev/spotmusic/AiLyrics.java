@@ -21,7 +21,6 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import org.json.simple.JSONValue;
@@ -68,6 +67,11 @@ final class AiLyrics implements AutoCloseable {
     record Options(Engine engine, String model, String fallbackModel, boolean generateContent, LyricLanguage source, LyricLanguage target,
                    boolean pronunciation, boolean translation) {
         String task() { return translation ? (pronunciation ? "발음·번역" : "번역") : "발음"; }
+
+        Options localFallback() {
+            if (engine != Engine.GEMINI || fallbackModel.isEmpty() || fallbackModel.equals(model)) return this;
+            return new Options(engine, fallbackModel, "", true, source, target, pronunciation, translation);
+        }
     }
     record Batch(Options options, long revision, UUID credentialOwner, List<String> lines) {}
     record Result(String language, Map<String, Caption> captions, String model, int missingParts) {}
@@ -248,16 +252,15 @@ final class AiLyrics implements AutoCloseable {
         } catch (Failure failure) {
             if (failure.status != 503) throw failure;
             if (route.fallback().isEmpty()) throw coolDown(state, failure);
-            long wait = Math.max(failure.delayMs, 2_000 + ThreadLocalRandom.current().nextInt(400));
+            long wait = failure.delayMs;
             long retryAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wait);
             state.fallbackUntil = retryAt + Duration.ofMinutes(2).toNanos();
-            if (wait > 5_000) {
+            if (wait > 0) {
                 state.retryAfter = retryAt;
                 logger.info("Gemini fallback deferred until Retry-After: " + route.fallback() + " (" + wait + " ms)");
                 throw new Failure(failure.getMessage(), true, 503, wait);
             }
             logger.info("Gemini fallback after HTTP 503: " + route.primary() + " -> " + route.fallback() + " via generateContent");
-            Thread.sleep(wait);
             return sendFallback(batch, plan, key, route, state);
         }
     }
@@ -268,7 +271,10 @@ final class AiLyrics implements AutoCloseable {
             return send(batch, plan, key, route.fallback(), endpoint, true);
         } catch (Failure failure) {
             if (failure.status == 503) throw coolDown(state, failure);
-            if (failure.status == 400 || failure.status == 404) state.fallbackUntil = 0;
+            if (failure.status == 400 || failure.status == 404) {
+                state.fallbackUntil = 0;
+                throw coolDown(state, new Failure("Gemini 대체 모델을 사용할 수 없어 기본 모델 재시도를 기다립니다.", true, 503, 0));
+            }
             throw failure;
         }
     }

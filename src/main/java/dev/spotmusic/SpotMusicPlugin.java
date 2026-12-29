@@ -104,7 +104,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         List<AiModelCatalog.Model> companionModels = List.of();
         String companionStatus = "";
         final Set<Integer> captionBatches = new HashSet<>();
-        final Map<Integer, Long> captionRetries = new HashMap<>();
+        final Map<Integer, CaptionRetry> captionRetries = new HashMap<>();
         final Set<String> captionNotices = new HashSet<>();
         final Map<String, AiLyrics.Caption> captions = new HashMap<>();
 
@@ -1407,11 +1407,13 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         int current = line / AiLyrics.BATCH_SIZE;
         int last = Math.min(line + 3, track.lines().size() - 1) / AiLyrics.BATCH_SIZE;
         for (int block = current; block <= last; block++) {
-            Long retryAt = session.captionRetries.get(block);
-            if (retryAt != null && now - retryAt < 0) continue;
+            CaptionRetry retry = session.captionRetries.get(block);
+            if (retry != null && now - retry.readyAt() < 0) continue;
             if (session.captionBatches.add(block)) requestAi(player, session, track, options, block);
         }
     }
+
+    private record CaptionRetry(int attempts, long readyAt, boolean fallback) {}
 
     private void requestAi(Player owner, Session session, LyricsTrack track, AiLyrics.Options options, int block) {
         int offset = block * AiLyrics.BATCH_SIZE;
@@ -1442,26 +1444,39 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             session.captionStarted = true;
             message(owner, options.task() + " 요청 중 · " + options.engine().label + " · " + track.label(), NamedTextColor.GRAY);
         }
-        var request = personalAiKeys() ? AiLyrics.localRequest(bridge, id, options, lines)
+        CaptionRetry previousRetry = session.captionRetries.get(block);
+        boolean local = personalAiKeys();
+        var requestedOptions = local && previousRetry != null && previousRetry.fallback() ? options.localFallback() : options;
+        var request = local ? AiLyrics.localRequest(bridge, id, requestedOptions, lines)
             : ai.request(new AiLyrics.Batch(options, revision, null, lines), sharedAiKey(options.engine()));
         request.whenComplete((result, error) -> onServer(() -> {
             Player player = Bukkit.getPlayer(id);
             if (player == null || sessions.get(id) != session || session.playback == null || session.playback.track != track
                 || session.captionRun != run || aiRevision != revision || connection != localAiConnection(player, options.engine())) return;
             if (error == null) {
+                session.captionRetries.remove(block);
                 acceptAiResult(player, session, options, result);
                 return;
             }
             Throwable cause = lookupCause(error);
             String detail = cause instanceof AiLyrics.Failure ? cause.getMessage() : "번역 응답을 처리하지 못했습니다.";
             AiLyrics.Failure failure = cause instanceof AiLyrics.Failure issue ? issue : null;
-            boolean retry = failure != null && failure.retryable && !session.captionRetries.containsKey(block);
+            int attempts = previousRetry == null ? 0 : previousRetry.attempts();
+            boolean rejectedFallback = local && requestedOptions != options && failure != null
+                && (failure.status == 400 || failure.status == 404);
+            int limit = failure != null && (failure.status == 503 || rejectedFallback) ? 3 : 1;
+            boolean retry = failure != null && (failure.retryable || rejectedFallback) && attempts < limit;
             if (retry) {
                 session.captionBatches.remove(block);
-                long delay = Math.max(7_000, failure.delayMs);
-                session.captionRetries.put(block, System.nanoTime() + Duration.ofMillis(delay).toNanos());
+                long backoff = 7_000L << attempts;
+                long delay = Math.max(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(600), failure.delayMs);
+                boolean fallback = local && failure.status == 503 && requestedOptions == options
+                    && (previousRetry == null || !previousRetry.fallback());
+                session.captionRetries.put(block, new CaptionRetry(attempts + 1,
+                    System.nanoTime() + Duration.ofMillis(delay).toNanos(), fallback));
             }
-            getLogger().warning(options.engine().label + " lyric translation failed: " + detail);
+            getLogger().log(retry ? java.util.logging.Level.INFO : java.util.logging.Level.WARNING,
+                options.engine().label + " lyric translation (" + requestedOptions.model() + "): " + detail);
             aiNotice(player, session, options.task() + " 실패 · " + detail + (retry ? " 잠시 후 다시 시도합니다." : ""), NamedTextColor.YELLOW);
         }));
     }
