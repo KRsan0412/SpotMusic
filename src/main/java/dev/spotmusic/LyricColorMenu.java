@@ -25,29 +25,40 @@ final class LyricColorMenu implements InventoryHolder {
         new Swatch(Material.PURPLE_DYE, NamedTextColor.DARK_PURPLE), new Swatch(Material.BLUE_DYE, NamedTextColor.BLUE),
         new Swatch(Material.GREEN_DYE, NamedTextColor.DARK_GREEN), new Swatch(Material.RED_DYE, NamedTextColor.RED),
         new Swatch(Material.NETHER_BRICK, NamedTextColor.DARK_RED), new Swatch(Material.BLACK_DYE, NamedTextColor.BLACK));
-    private static final List<Integer> CATEGORY_SLOTS = List.of(10, 12, 14, 16);
+    private static final List<Swatch> BOSS_PALETTE = List.of(
+        bossSwatch(Material.PINK_DYE, LyricColor.BarColor.PINK), bossSwatch(Material.BLUE_DYE, LyricColor.BarColor.BLUE),
+        bossSwatch(Material.RED_DYE, LyricColor.BarColor.RED), bossSwatch(Material.LIME_DYE, LyricColor.BarColor.GREEN),
+        bossSwatch(Material.YELLOW_DYE, LyricColor.BarColor.YELLOW), bossSwatch(Material.PURPLE_DYE, LyricColor.BarColor.PURPLE),
+        bossSwatch(Material.WHITE_DYE, LyricColor.BarColor.WHITE));
+    private static final List<Integer> CATEGORY_SLOTS = List.of(11, 13, 15, 20, 22, 24);
     private final Inventory inventory;
     private final LyricColor role;
+    private final List<Swatch> palette;
+    private final int footer;
 
     LyricColorMenu(LyricColor role, PlayerPreferences preferences) {
         this.role = role;
-        inventory = Bukkit.createInventory(this, role == null ? 27 : 45, Component.text(role == null ? "가사 색상" : role.label + " 색상"));
+        palette = role == LyricColor.BOSS_BAR ? BOSS_PALETTE : PALETTE;
+        footer = role == null || role == LyricColor.BOSS_BAR ? 27 : 36;
+        inventory = Bukkit.createInventory(this, footer + 9, Component.text(role == null ? "가사 및 보스바 색상" : role.label + " 색상"));
         if (role == null) {
             var roles = LyricColor.values();
             for (int index = 0; index < roles.length; index++) {
                 LyricColor choice = roles[index];
                 inventory.setItem(CATEGORY_SLOTS.get(index), preview(Material.BOOK, choice.label, preferences.color(choice), false));
             }
-            inventory.setItem(22, LyricsMenu.icon(Material.ARROW, "가사 설정으로 돌아가기"));
+            inventory.setItem(footer + 4, LyricsMenu.icon(Material.ARROW, "가사 설정으로 돌아가기"));
         } else {
             TextColor chosen = preferences.color(role);
-            for (int index = 0; index < PALETTE.size(); index++) {
-                var swatch = PALETTE.get(index);
+            for (int index = 0; index < palette.size(); index++) {
+                var swatch = palette.get(index);
                 inventory.setItem(swatchSlot(index), preview(swatch.material(), role.label, swatch.color(), chosen.value() == swatch.color().value()));
             }
-            inventory.setItem(36, LyricsMenu.icon(Material.ARROW, "가사 색상으로 돌아가기"));
-            inventory.setItem(40, LyricsMenu.icon(Material.WRITABLE_BOOK, "직접 색상 입력", "#RRGGBB로 입력", "현재 색상 · " + chosen.asHexString()));
-            inventory.setItem(44, preview(Material.BARRIER, "기본 색상으로 초기화", role.standard, false));
+            inventory.setItem(footer + 2, LyricsMenu.icon(Material.ARROW, "색상 목록으로 돌아가기"));
+            if (role != LyricColor.BOSS_BAR) {
+                inventory.setItem(footer + 4, LyricsMenu.icon(Material.WRITABLE_BOOK, "직접 색상 입력", "#RRGGBB로 입력", "현재 색상 · " + chosen.asHexString()));
+            }
+            inventory.setItem(footer + 6, preview(Material.BARRIER, "기본 색상으로 초기화", role.standard, false));
         }
     }
 
@@ -58,25 +69,27 @@ final class LyricColorMenu implements InventoryHolder {
         if (event.getClick() != ClickType.LEFT && event.getClick() != ClickType.RIGHT) return;
         int slot = event.getRawSlot();
         if (role == null) {
-            if (slot == 22) plugin.openMainMenu(player);
+            if (slot == footer + 4) plugin.openMainMenu(player);
             int index = CATEGORY_SLOTS.indexOf(slot);
             if (index >= 0) plugin.openLyricColors(player, LyricColor.values()[index]);
             return;
         }
-        if (slot == 36) plugin.openLyricColors(player, null);
-        else if (slot == 40) plugin.openLyricColorDialog(player, role);
-        else if (slot == 44) plugin.setLyricColor(player, role, null);
+        if (slot == footer + 2) plugin.openLyricColors(player, null);
+        else if (slot == footer + 4 && role != LyricColor.BOSS_BAR) plugin.openLyricColorDialog(player, role);
+        else if (slot == footer + 6) plugin.setLyricColor(player, role, null);
         else {
-            for (int index = 0; index < PALETTE.size(); index++) {
+            for (int index = 0; index < palette.size(); index++) {
                 if (slot == swatchSlot(index)) {
-                    plugin.setLyricColor(player, role, PALETTE.get(index).color());
+                    plugin.setLyricColor(player, role, palette.get(index).color());
                     return;
                 }
             }
         }
     }
 
-    private static int swatchSlot(int index) { return 10 + index / 7 * 9 + index % 7; }
+    private static int swatchSlot(int index) { return 1 + index / 4 * 9 + index % 4 * 2; }
+
+    private static Swatch bossSwatch(Material material, LyricColor.BarColor choice) { return new Swatch(material, choice.swatch); }
 
     private static ItemStack preview(Material material, String title, TextColor color, boolean selected) {
         ItemStack item = LyricsMenu.icon(material, title, color.asHexString(), selected ? "현재 사용 중" : "클릭하여 선택");

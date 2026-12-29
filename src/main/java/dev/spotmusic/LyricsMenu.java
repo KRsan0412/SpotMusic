@@ -16,21 +16,21 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 
 final class LyricsMenu implements InventoryHolder {
-    private static final int LINK = 2;
-    private static final int PLAYBACK = 4;
-    private static final int HELP = 6;
+    private static final int LINK = 1;
+    private static final int PLAYBACK = 3;
+    private static final int HELP = 5;
+    private static final int PROVIDERS = 7;
     private static final int PLACEMENT = 10;
     private static final int DISTANCE = 12;
-    private static final int SIZE = 13;
-    private static final int ANIMATION = 14;
-    private static final int COLORS = 16;
-    private static final int SHOW_LYRICS = 20;
+    private static final int SIZE = 14;
+    private static final int ANIMATION = 16;
+    private static final int SHOW_LYRICS = 19;
     private static final int SHARE_LYRICS = 21;
     private static final int SHARE_TITLE = 23;
-    private static final int BOSS_BAR = 24;
-    private static final int GLOBAL_OFFSET = 28;
-    private static final int TRACK_OFFSET = 30;
-    private static final int PROVIDERS = 32;
+    private static final int BOSS_BAR = 25;
+    private static final int COLORS = 28;
+    private static final int GLOBAL_OFFSET = 30;
+    private static final int TRACK_OFFSET = 32;
     private static final int AI = 34;
 
     private final Inventory inventory = Bukkit.createInventory(this, 36, Component.text("가사 설정"));
@@ -60,7 +60,8 @@ final class LyricsMenu implements InventoryHolder {
         inventory.setItem(SHARE_LYRICS, icon(Material.WRITTEN_BOOK, "다른 플레이어에게 내 가사 공개", state(preferences.shareLyrics),
             "주변 플레이어에게 현재 가사를 표시"));
         inventory.setItem(SHARE_TITLE, icon(Material.NAME_TAG, "머리 위 곡명 공개", state(preferences.shareTitle)));
-        inventory.setItem(BOSS_BAR, icon(Material.END_CRYSTAL, "보스바에 곡명 표시", state(preferences.showBossBar), "내 화면 위에 아티스트와 곡 제목을 표시"));
+        inventory.setItem(BOSS_BAR, icon(Material.END_CRYSTAL, "보스바에 곡명 표시",
+            preferences.showBossBar ? "켜짐" : "꺼짐", "좌클릭으로 표시 전환 · 우클릭으로 색상 선택"));
         inventory.setItem(ANIMATION, icon(Material.AMETHYST_SHARD, "가사 애니메이션", preferences.animate ? "물결과 잔상" : "움직임 없음"));
         boolean playing = playback != null && playback.playing();
         inventory.setItem(PLAYBACK, automatic ? icon(Material.NOTE_BLOCK, "음악 앱에서 재생 제어",
@@ -69,7 +70,8 @@ final class LyricsMenu implements InventoryHolder {
             playing ? "일시정지" : "가사 타이머 시작", playback == null ? "곡을 먼저 불러오세요" : playback.track.label(),
             "우클릭: 정지 및 처음으로"));
         inventory.setItem(HELP, icon(Material.BOOK, "가사 불러오기", "/lyrics find 제목 [| 가수]", "/lyrics local 파일ID", "/lyrics demo"));
-        inventory.setItem(COLORS, icon(Material.PAINTING, "가사 색상", "기본 가사 · 싱크 강조 · 발음 · 번역"));
+        inventory.setItem(COLORS, icon(Material.PAINTING, "가사 및 보스바 색상",
+            "기본 가사 · 현재 가사 강조 · 지나간 가사", "발음 · 번역 · 보스바"));
     }
 
     void click(InventoryClickEvent event, SpotMusicPlugin plugin, Player player) {
@@ -120,6 +122,10 @@ final class LyricsMenu implements InventoryHolder {
             }
             case BOSS_BAR -> {
                 if (reset) return;
+                if (click.isRightClick()) {
+                    plugin.openLyricColors(player, LyricColor.BOSS_BAR);
+                    return;
+                }
                 preferences.showBossBar = !preferences.showBossBar;
             }
             case ANIMATION -> {

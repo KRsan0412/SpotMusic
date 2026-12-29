@@ -38,7 +38,7 @@ final class FloatingLyrics {
     void render(Player player, PlayerPreferences preferences, Playback playback, long now, boolean timed,
                 Map<String, AiLyrics.Caption> captions) {
         String label = playback.track.label();
-        updateBossBar(player, preferences.showBossBar, label);
+        updateBossBar(player, preferences.showBossBar, label, LyricColor.BarColor.resolve(preferences.color(LyricColor.BOSS_BAR)));
         if (player.isDead() || player.getGameMode() == GameMode.SPECTATOR) {
             clear();
             return;
@@ -173,17 +173,18 @@ final class FloatingLyrics {
         return original;
     }
 
-    private void updateBossBar(Player player, boolean shown, String label) {
+    private void updateBossBar(Player player, boolean shown, String label, BossBar.Color color) {
         if (!shown) {
             hideBossBar(player);
         } else if (bossBar == null) {
             bossBarLabel = label;
-            bossBar = BossBar.bossBar(Component.text(label), 1.0f, BossBar.Color.PURPLE, BossBar.Overlay.PROGRESS);
+            bossBar = BossBar.bossBar(Component.text(label), 1.0f, color, BossBar.Overlay.PROGRESS);
             player.showBossBar(bossBar);
         } else if (!label.equals(bossBarLabel)) {
             bossBarLabel = label;
             bossBar.name(Component.text(label));
         }
+        if (bossBar != null && bossBar.color() != color) bossBar.color(color);
     }
 
     private void hideBossBar(Player player) {
@@ -209,7 +210,7 @@ final class FloatingLyrics {
         TextColor main = preferences.color(LyricColor.MAIN);
         if (line.words().isEmpty()) return Component.text(line.text(), main);
         TextColor active = preferences.color(LyricColor.SYNC);
-        TextColor elapsed = preferences.color(LyricColor.SYNC, NamedTextColor.AQUA);
+        TextColor elapsed = preferences.color(LyricColor.FILLED);
         var text = Component.text();
         for (int index = 0; index < line.words().size(); index++) {
             LyricsTrack.Word word = line.words().get(index);
