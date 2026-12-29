@@ -55,62 +55,39 @@ public final class BridgeService extends Service {
         stopRequested = false;
         CONTROLS.clear();
         snapshot = new Snapshot(true, null, "", "서버에 연결하는 중입니다.", new JSONObject());
-        String invitation = intent.getStringExtra("invitation");
-        boolean shortPair = "short-pair".equals(intent.getAction());
-        session = new Thread(() -> run(invitation, shortPair), "SpotMusic bridge");
+        String address = intent.getStringExtra("origin");
+        String credential = intent.getStringExtra("credential");
+        String nickname = intent.getStringExtra("nickname");
+        session = new Thread(() -> run(address, credential, nickname), "SpotMusic bridge");
         session.start();
         return START_NOT_STICKY;
     }
 
-    private void run(String invitation, boolean shortPair) {
+    private void run(String address, String credential, String nickname) {
         URI origin = null;
         String token = null;
-        String mobileRequest = null;
         String outcome = "연결이 해제되었습니다.";
         var worker = Executors.newSingleThreadExecutor();
         try {
-            if (shortPair) {
-                origin = Transport.origin(invitation == null ? "" : invitation.trim());
-                URI endpoint = origin.resolve("/spotmusic/v1/pair");
-                var issue = Transport.request(endpoint, "Accept", "application/json",
-                    PersonalAiClient.object("flow", "mobile-start", "origin", origin.toString()), 5000);
-                String pin = issue.optString("pin");
-                mobileRequest = issue.optString("requestToken");
-                if (!pin.matches("[0-9]{8}") || !mobileRequest.matches("[A-Za-z0-9_-]{43}"))
-                    throw new IllegalStateException("짧은 연결 코드 형식");
-                String instructions = "Minecraft에서 /lyrics pair " + pin + " 입력";
-                snapshot = new Snapshot(true, null, "", instructions, new JSONObject());
-                getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(instructions));
-                long deadline = SystemClock.elapsedRealtime() + 180000;
-                long offlineSince = 0;
-                while (!stopRequested && SystemClock.elapsedRealtime() < deadline) {
-                    try {
-                        var response = Transport.request(endpoint, "Authorization", "Bearer " + mobileRequest,
-                            PersonalAiClient.object("flow", "mobile-poll"), 5000);
-                        if (response.has("token")) { token = response.optString("token"); break; }
-                        offlineSince = 0;
-                    } catch (Transport.HttpFailure error) {
-                        if (error.status == 410 || error.status == 401 || error.status < 500) throw error;
-                        if (offlineSince == 0) offlineSince = SystemClock.elapsedRealtime();
-                        if (SystemClock.elapsedRealtime() - offlineSince > 25000) throw error;
-                    } catch (java.io.IOException error) {
-                        if (offlineSince == 0) offlineSince = SystemClock.elapsedRealtime();
-                        if (SystemClock.elapsedRealtime() - offlineSince > 25000) throw error;
+            origin = Transport.origin(address);
+            long deadline = SystemClock.elapsedRealtime() + 180000;
+            boolean waiting = false;
+            while (!stopRequested && token == null) {
+                try {
+                    token = Transport.request(origin.resolve("/spotmusic/v1/pair"), "Authorization", "Bearer " + credential,
+                        PersonalAiClient.object("flow", "connect", "nickname", nickname), 5000).optString("token");
+                } catch (Transport.HttpFailure error) {
+                    if (error.status != 409 || SystemClock.elapsedRealtime() >= deadline) throw error;
+                    if (!waiting) {
+                        String status = "Minecraft에서 이 서버에 접속하면 자동으로 연결합니다.";
+                        snapshot = new Snapshot(true, null, "", status, new JSONObject());
+                        getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(status));
+                        waiting = true;
                     }
-                    Thread.sleep(1000);
+                    Thread.sleep(1500);
                 }
-                if (token == null) {
-                    if (!stopRequested) outcome = "짧은 코드가 만료되었습니다. 다시 코드를 받으세요.";
-                    return;
-                }
-            } else {
-                String[] fields = (invitation == null ? "" : invitation.trim()).split("\\|", -1);
-                if (fields.length != 2 || !fields[1].matches("[A-Za-z0-9_-]{32}")) throw new IllegalArgumentException();
-                origin = Transport.origin(fields[0]);
-                if (stopRequested) return;
-                token = Transport.request(origin.resolve("/spotmusic/v1/pair"), "Authorization", "Bearer " + fields[1], new JSONObject(), 5000)
-                    .optString("token");
             }
+            if (stopRequested) return;
             if (!token.matches("[A-Za-z0-9_-]{43}")) throw new IllegalStateException("연결 응답 형식");
             getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(origin.getAuthority() + " · 연결됨"));
             var ai = new PersonalAiClient(this, origin);
@@ -155,10 +132,12 @@ public final class BridgeService extends Service {
                 snapshot = new Snapshot(true, origin, song, status, settings);
                 Thread.sleep(900);
             }
-        } catch (IllegalArgumentException error) { outcome = "HTTPS 연결 코드를 확인하세요."; }
+        } catch (IllegalArgumentException error) { outcome = "등록한 HTTPS 서버 주소를 확인하세요."; }
         catch (Transport.HttpFailure error) {
-            outcome = error.status == 401 || error.status == 410
-                ? "코드가 만료되었거나 연결이 해제되었습니다. 새 코드를 발급하세요." : "서버 연결 오류 (HTTP " + error.status + ")";
+            if (error.status == 401) outcome = "연결이 종료되었습니다. 다시 연결하고, 계속 실패하면 서버를 다시 등록하세요.";
+            else if (error.status == 403) outcome = "저장한 닉네임과 접속한 플레이어 닉네임이 다릅니다.";
+            else if (error.status == 409) outcome = "Minecraft 접속 대기 시간이 지났습니다.";
+            else outcome = "서버 연결 오류 (HTTP " + error.status + ")";
         }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); }
         catch (Exception error) { outcome = "서버에 연결하지 못했습니다. (" + error.getClass().getSimpleName() + ")"; }
@@ -168,11 +147,6 @@ public final class BridgeService extends Service {
                 try {
                     Transport.request(origin.resolve("/spotmusic/v1/playback"), "Authorization", "Bearer " + token,
                         PersonalAiClient.object("disconnect", true), 4000);
-                } catch (Exception ignored) {}
-            } else if (mobileRequest != null && origin != null) {
-                try {
-                    Transport.request(origin.resolve("/spotmusic/v1/pair"), "Authorization", "Bearer " + mobileRequest,
-                        PersonalAiClient.object("flow", "mobile-cancel"), 4000);
                 } catch (Exception ignored) {}
             }
             snapshot = new Snapshot(false, null, "", outcome, new JSONObject());

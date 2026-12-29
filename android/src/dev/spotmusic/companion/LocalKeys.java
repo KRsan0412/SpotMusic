@@ -21,13 +21,16 @@ final class LocalKeys {
     }
 
     static synchronized void save(Context context, URI origin, String provider, String value) throws Exception {
-        String slot = slot(origin, provider);
+        if (value != null && !value.matches("[!-~]{8,300}")) throw new IllegalArgumentException("API 키 형식을 확인하세요.");
+        write(context, slot(origin, provider), value);
+    }
+
+    static synchronized void write(Context context, String slot, String value) throws Exception {
         var prefs = context.getSharedPreferences("credentials", 0);
         if (value == null) {
             if (!prefs.edit().remove(slot).commit()) throw new IllegalStateException("키 삭제에 실패했습니다.");
             return;
         }
-        if (!value.matches("[!-~]{8,300}")) throw new IllegalArgumentException("API 키 형식을 확인하세요.");
         var cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key(true));
         cipher.updateAAD(slot.getBytes(StandardCharsets.UTF_8));
@@ -37,7 +40,10 @@ final class LocalKeys {
     }
 
     static synchronized String read(Context context, URI origin, String provider) throws Exception {
-        String slot = slot(origin, provider);
+        return read(context, slot(origin, provider));
+    }
+
+    static synchronized String read(Context context, String slot) throws Exception {
         String encoded = context.getSharedPreferences("credentials", 0).getString(slot, "");
         if (encoded.isEmpty()) return "";
         String[] parts = encoded.split(":", -1);

@@ -21,22 +21,18 @@ Paper 26.4.1용 가사 표시 플러그인입니다. 현재 곡명은 닉네임 
 
 ## Windows 및 Android 자동 싱크
 
-1. 음악이 재생되는 Windows 10(1809 이상) 또는 11 PC에서 위 링크로 다운로드한 Windows 도우미 파일을 엽니다.
-2. Minecraft에서 `/lyrics link`를 입력하고 채팅의 **도우미 연결 코드 복사**를 클릭합니다. 3분 안에 앱에 붙여 넣고 **연결**을 누릅니다.
-3. 도우미를 열어 둔 상태에서 Spotify 데스크톱 앱이나 브라우저의 음악을 재생합니다. Windows가 곡 정보와 타임라인을 제공하면 SpotMusic은 재생, 일시정지, 곡 변경, 재생 위치 이동을 따라갑니다. Windows가 타임라인을 주지 않는 플레이어는 곡명 표시만 지원합니다. [Windows 미디어 세션 API](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)
-4. 앱의 **연결 끊기** 또는 Minecraft의 `/lyrics unlink`로 연결을 종료합니다. Minecraft에서 나가거나 서버가 재시작되면 새 코드로 다시 연결할 수 있습니다.
+1. 음악을 듣는 기기에서 Windows 10(1809 이상)·11 또는 Android 8 이상용 도우미를 엽니다.
+2. 도우미에 Minecraft 닉네임을 입력하고 **닉네임 저장**을 누릅니다. Minecraft에서는 `/lyrics link`를 실행합니다. 채팅에 나온 `주소|코드`를 3분 안에 도우미에 붙여 넣거나 직접 입력한 뒤 **서버 등록**을 누릅니다.
+3. 등록한 서버를 목록에서 선택하고 **연결**을 누릅니다. 같은 휴대전화로 Minecraft를 플레이한다면 도우미에서 연결을 누른 뒤 최대 3분 안에 게임 서버에 접속해도 됩니다. 서버와 앱을 다시 시작해도 등록 정보는 유지됩니다.
+4. 앱의 **연결 끊기** 또는 Minecraft의 `/lyrics unlink`로 연결을 종료합니다. **목록에서 삭제**는 해당 기기의 등록 정보를 지웁니다. Minecraft에서 `/lyrics revoke`를 실행하면 해당 서버의 모든 도우미 등록을 폐기할 수 있습니다.
 
-앱의 **음악 앱 필터**를 비워 두면 현재 재생 중인 미디어 세션을 자동으로 감지합니다. 특정 앱을 고르려면 앱 이름이나 패키지 이름의 일부를 입력합니다.
+서버가 여러 개라면 각 서버에서 한 번씩 등록합니다. 연결할 때는 저장한 닉네임으로 해당 서버에 접속해야 합니다. 최초 등록에서 확인한 Minecraft UUID에 등록 키가 묶이며, 키는 Windows 계정 또는 Android Keystore로 암호화해 기기에 보관합니다.
 
-Android 8 이상에서는 APK를 설치하고 앱의 **음악 감지를 위한 알림 접근 설정**에서 SpotMusic을 허용합니다. Android에 활성 미디어 세션을 제공하는 앱의 곡 정보와 재생 위치를 읽습니다. HTTPS 연결 코드를 붙여 넣고 연결하면 백그라운드에서 동기화되며, SpotMusic 알림의 **연결 끊기**로 종료할 수 있습니다. [Android MediaSessionManager](https://developer.android.com/reference/android/media/session/MediaSessionManager)
+앱의 **음악 앱 필터**를 비워 두면 현재 활성 미디어 세션을 자동으로 감지합니다. 특정 앱을 고르려면 앱 이름이나 패키지 이름의 일부를 입력합니다. Windows가 곡 정보와 타임라인을 제공하면 SpotMusic은 재생 위치 이동까지 따라갑니다. 타임라인이 없다면 곡명만 표시합니다. [Windows 미디어 세션 API](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)
+
+Android에서는 닉네임 저장 후 앱의 **음악 감지를 위한 알림 접근 설정**에서 SpotMusic을 허용합니다. 연결 중에는 백그라운드에서 동기화되며, SpotMusic 알림의 **연결 끊기**로 종료할 수 있습니다. [Android MediaSessionManager](https://developer.android.com/reference/android/media/session/MediaSessionManager)
 
 Play Protect가 GitHub APK를 **기기 보호를 위해 차단**했다고 표시할 수 있습니다. Android의 다른 앱 재생 상태를 감지하는 데 사용하는 알림 접근 권한에 적용되는 설치 제한입니다. [Google Play Protect 개발자 안내](https://developers.google.com/android/play-protect/warning-dev-guidance) · [Android 개인정보 처리방침](android/PRIVACY.md)
-
-**휴대전화에서 Minecraft Bedrock을 플레이하는 경우**에는 게임에서 `/lyrics android`를 실행하거나 `/lyrics` 메뉴의 **Android 숫자 코드 연결**을 누릅니다. 채팅에 표시된 HTTPS 주소를 Android 도우미의 서버 주소 칸에 입력합니다. 운영자가 보낸 공유 링크가 있다면 브라우저에서 **Android 도우미 열기**를 눌러 주소를 자동으로 채울 수도 있습니다.
-
-도우미에서 **숫자 코드 받기**를 누른 뒤 Minecraft에 들어갑니다. 앱이나 알림에 표시된 숫자 8자리를 Minecraft에서 `/lyrics pair 12345678`처럼 입력하면 백그라운드에서 연결됩니다. 코드는 3분 동안 한 번만 승인할 수 있고, 주소는 다음 연결을 위해 휴대전화에 저장됩니다.
-
-일반 연결은 `/lyrics link` 또는 메뉴의 **도우미 연결**을 사용합니다. 채팅에 표시된 `주소|코드`를 3분 안에 도우미에 붙여 넣거나 공백 없이 입력합니다.
 
 기본 연결 주소는 `http://127.0.0.1:8765`로, Paper와 도우미가 같은 PC에 있을 때 사용할 수 있습니다. 다른 PC에서는 도우미가 접속할 수 있는 HTTPS 주소가 필요합니다. SpotMusic은 로컬 HTTP 서버를 시작하고 설정된 HTTPS 주소를 연결 코드에 넣습니다. HTTPS 주소를 만드는 데 필요한 DNS, 인증서, 공유기 설정은 서버 운영 환경에서 구성합니다.
 
@@ -59,7 +55,7 @@ Play Protect가 GitHub APK를 **기기 보호를 위해 차단**했다고 표시
      public-url: 'tailscale'
    ```
 
-3. Minecraft에서 `/lyrics link`를 실행합니다. SpotMusic이 공개 Funnel의 HTTPS 주소를 찾아 코드에 넣습니다. Windows 또는 Android 도우미에 이 코드를 붙여 넣습니다.
+3. Minecraft에서 `/lyrics link`를 실행합니다. SpotMusic이 공개 Funnel의 HTTPS 주소를 찾아 코드에 넣습니다. Windows 또는 Android 도우미에 이 링크로 서버를 등록합니다.
 
 서버에서 `tailscale funnel status`로 연결 주소를 확인할 수 있습니다. 이 구성에서 `8443`은 Tailscale이 제공하는 공개 HTTPS 포트이며, 공유기에서 열 필요가 없습니다. 이 Funnel을 끄려면 서버에서 `tailscale funnel --https=8443 off`를 실행합니다. 같은 PC에서만 쓰려면 `public-url: ''`로 돌아갑니다. [Funnel CLI 설명](https://tailscale.com/docs/reference/tailscale-cli/funnel)
 
@@ -79,7 +75,7 @@ music.example.com {
 
 `caddy validate --config Caddyfile --adapter caddyfile`로 설정을 확인한 뒤 같은 폴더에서 `caddy run --config Caddyfile --adapter caddyfile`로 실행합니다. Caddy가 이미 실행 중이면 기존 설정에 사이트를 추가하고 `caddy reload --config Caddyfile --adapter caddyfile`을 사용합니다. [Caddy 명령어](https://caddyserver.com/docs/command-line)
 
-공유기에서 포트를 열기 어렵다면 Cloudflare Tunnel을 사용할 수 있습니다. Paper와 같은 PC에서 `cloudflared`를 실행하고, Cloudflare에서 관리하는 도메인에 공개 호스트 이름을 추가해 서비스 주소를 `http://127.0.0.1:8765`로 지정합니다. Windows 도우미는 연결 코드를 사용하므로 별도의 웹 로그인 화면이 필요한 라우트에는 연결할 수 없습니다. [Cloudflare Tunnel 설정](https://developers.cloudflare.com/tunnel/get-started/)
+공유기에서 포트를 열기 어렵다면 Cloudflare Tunnel을 사용할 수 있습니다. Paper와 같은 PC에서 `cloudflared`를 실행하고, Cloudflare에서 관리하는 도메인에 공개 호스트 이름을 추가해 서비스 주소를 `http://127.0.0.1:8765`로 지정합니다. 도우미는 등록 링크를 사용하므로 별도의 웹 로그인 화면이 필요한 라우트에는 연결할 수 없습니다. [Cloudflare Tunnel 설정](https://developers.cloudflare.com/tunnel/get-started/)
 
 두 방법 모두 서버의 `plugins/SpotMusic/config.yml`에 실제 HTTPS 주소를 입력합니다.
 
@@ -90,7 +86,7 @@ playback-bridge:
   public-url: 'https://music.example.com'
 ```
 
-`/lyrics reload`를 실행한 뒤 다른 PC에서 `curl.exe -i https://music.example.com/spotmusic/v1/pair`를 실행합니다. `405 Method Not Allowed`와 `Allow: POST`가 오면 브리지까지 연결된 것입니다. Minecraft에서 새로 `/lyrics link`를 실행하고 코드를 다른 PC의 SpotMusic Windows 도우미에 입력합니다.
+`/lyrics reload`를 실행한 뒤 다른 PC에서 `curl.exe -i https://music.example.com/spotmusic/v1/pair`를 실행합니다. `405 Method Not Allowed`와 `Allow: POST`가 오면 브리지까지 연결된 것입니다. Minecraft에서 새로 `/lyrics link`를 실행하고 등록 링크를 다른 PC의 SpotMusic 도우미에 입력합니다.
 
 도우미는 곡 제목, 가수, 앨범, 곡 길이와 재생 상태·재생 위치를 연결한 Paper 서버에 전송합니다. 서버는 곡을 찾을 때 제목, 가수, 앨범, 길이만 LRCLIB에 보냅니다. 재생 중인 곡과 가사의 공개 범위는 `/lyrics`에서 설정합니다. 연결 코드와 토큰은 메모리에만 유지됩니다.
 

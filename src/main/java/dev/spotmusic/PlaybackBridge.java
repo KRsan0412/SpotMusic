@@ -39,9 +39,12 @@ final class PlaybackBridge implements AutoCloseable {
     private final Map<UUID, Connection> players = new HashMap<>();
     private final Map<String, Connection> tokens = new HashMap<>();
     private final Map<String, MobilePair> mobilePairs = new HashMap<>();
+    private final Map<UUID, String> online = new HashMap<>();
+    private final CompanionRegistrations registrations;
     private final HttpServer server;
     private final ThreadPoolExecutor executor;
     private URI publicUrl;
+    private URI discoveredUrl;
     private long connectionSequence;
 
     record Sample(String title, String artist, String album, long positionMs, long durationMs,
@@ -56,7 +59,7 @@ final class PlaybackBridge implements AutoCloseable {
 
     record State(Sample sample, long sequence, boolean companion) {}
     record Control(String action, String engine, String model) {}
-    private record Invitation(UUID player, URI origin, long expiresNanos) {}
+    private record Invitation(UUID player, String nickname, URI origin, long expiresNanos) {}
     private static final class MobilePair {
         final String requestToken;
         final URI origin;
@@ -89,7 +92,8 @@ final class PlaybackBridge implements AutoCloseable {
         }
     }
 
-    PlaybackBridge(int port, String address) throws IOException {
+    PlaybackBridge(int port, String address, CompanionRegistrations registrations) throws IOException {
+        this.registrations = registrations;
         URI configured = validatePublicUrl(address);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 32);
         publicUrl = configured == null ? loopbackUrl() : configured;
@@ -110,6 +114,15 @@ final class PlaybackBridge implements AutoCloseable {
         publicUrl = configured == null ? loopbackUrl() : configured;
     }
 
+    synchronized void useDiscoveredUrl(URI address) { discoveredUrl = address; }
+
+    synchronized void joined(UUID player, String nickname) { online.put(player, nickname); }
+
+    synchronized void left(UUID player) {
+        online.remove(player);
+        closeConnection(player);
+    }
+
     private static URI validatePublicUrl(String address) {
         URI configured = address.isBlank() ? null : URI.create(address.strip());
         if (configured != null && (!"https".equalsIgnoreCase(configured.getScheme()) || configured.getHost() == null
@@ -120,7 +133,7 @@ final class PlaybackBridge implements AutoCloseable {
         return configured;
     }
 
-    synchronized String invitation(UUID player, URI discoveredAddress) {
+    synchronized String invitation(UUID player, String nickname, URI discoveredAddress) {
         long now = System.nanoTime();
         invitations.values().removeIf(invite -> invite.player().equals(player) || now - invite.expiresNanos() >= 0);
         // Keep the existing 32-character wire format and omit easily confused glyphs.
@@ -131,7 +144,7 @@ final class PlaybackBridge implements AutoCloseable {
         }
         String code = characters.toString();
         URI address = discoveredAddress == null ? publicUrl : discoveredAddress;
-        invitations.put(code, new Invitation(player, address, now + CODE_LIFETIME));
+        invitations.put(code, new Invitation(player, nickname, address, now + CODE_LIFETIME));
         return address.toASCIIString().replaceFirst("/$", "") + "|" + code;
     }
 
@@ -166,6 +179,15 @@ final class PlaybackBridge implements AutoCloseable {
 
     synchronized void disconnect(UUID player) {
         invitations.values().removeIf(invite -> invite.player().equals(player));
+        closeConnection(player);
+    }
+
+    synchronized void revokeRegistrations(UUID player) throws IOException {
+        registrations.revoke(player);
+        disconnect(player);
+    }
+
+    private void closeConnection(UUID player) {
         Connection old = players.remove(player);
         if (old != null) {
             tokens.remove(old.token);
@@ -226,6 +248,12 @@ final class PlaybackBridge implements AutoCloseable {
             try {
                 Object value = body.length == 0 ? Map.of() : new JSONParser().parse(new String(body, StandardCharsets.UTF_8));
                 if (value instanceof Map<?, ?> data) {
+                    if ("register".equals(data.get("flow")) || "connect".equals(data.get("flow"))) {
+                        String nickname = LyricsTrack.string(data.get("nickname"));
+                        var response = "register".equals(data.get("flow")) ? register(code, nickname) : reconnect(code, nickname);
+                        send(exchange, response.status(), response.body());
+                        return;
+                    }
                     if ("mobile-start".equals(data.get("flow"))) {
                         var response = startMobilePair(LyricsTrack.string(data.get("origin")));
                         send(exchange, response.status(), response.body());
@@ -312,8 +340,32 @@ final class PlaybackBridge implements AutoCloseable {
         return connect(invite.player(), invite.origin());
     }
 
+    private synchronized Update register(String code, String nickname) {
+        Invitation invite = invitations.get(code);
+        if (invite == null || System.nanoTime() - invite.expiresNanos() >= 0) return new Update(401, "{}");
+        if (!invite.nickname().equalsIgnoreCase(nickname)) return new Update(403, "{}");
+        String credential = token(32);
+        try {
+            if (!registrations.add(credential, invite.player())) return new Update(429, "{}");
+        } catch (IOException error) {
+            return new Update(500, "{}");
+        }
+        invitations.remove(code);
+        return new Update(200, JSONValue.toJSONString(Map.of("registration", credential)));
+    }
+
+    private synchronized Update reconnect(String credential, String nickname) {
+        UUID player = registrations.find(credential);
+        if (player == null) return new Update(401, "{}");
+        String actual = online.get(player);
+        if (actual == null) return new Update(409, "{}");
+        if (!actual.equalsIgnoreCase(nickname)) return new Update(403, "{}");
+        URI origin = discoveredUrl == null ? publicUrl : discoveredUrl;
+        return new Update(200, JSONValue.toJSONString(Map.of("token", connect(player, origin))));
+    }
+
     private String connect(UUID player, URI origin) {
-        disconnect(player);
+        closeConnection(player);
         Connection connection = new Connection(token(32), origin, ++connectionSequence);
         players.put(player, connection);
         tokens.put(connection.token, connection);

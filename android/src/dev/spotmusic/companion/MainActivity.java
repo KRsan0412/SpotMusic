@@ -17,6 +17,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.InputFilter;
 import android.text.TextWatcher;
 import android.view.View;
 import android.view.WindowInsets;
@@ -27,7 +28,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import java.net.URI;
 import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
 
 public final class MainActivity extends Activity {
     private static final int DARK = Color.rgb(18, 17, 26);
@@ -37,10 +40,17 @@ public final class MainActivity extends Activity {
     private static final int MUTED = Color.rgb(187, 180, 203);
     private static final String DEFAULT = "서버 기본 모델";
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private EditText server, code, secret;
+    private EditText nickname, code, secret;
+    private Spinner servers;
+    private ServerDirectory directory;
+    private final ArrayList<ServerDirectory.Server> visibleServers = new ArrayList<>();
+    private CompletableFuture<ServerDirectory.Server> registration;
+    private String localStatus = "";
+    private BridgeService.Snapshot lastSnapshot;
     private TextView connected, playing, aiMode, response;
     private Spinner engines, models;
-    private Button shortLink, link, unlink, setEngine, loadModels, setModel, test, save, erase;
+    private Button saveNickname, paste, addServer, removeServer, link, unlink, permission, privacy;
+    private Button setEngine, loadModels, setModel, test, save, erase;
     private String previousEngine = "", previousSelection = "", previousCatalog = "", previousStatus = "";
     private final Runnable repaint = new Runnable() {
         @Override public void run() { render(); ui.postDelayed(this, 350); }
@@ -66,28 +76,41 @@ public final class MainActivity extends Activity {
         page.addView(label("SpotMusic", 30, true));
 
         var connection = card(page, "서버 연결");
-        connection.addView(label("Bedrock에서 바로 연결하려면 도우미에서 먼저 숫자 코드를 받으세요.", 14, false));
-        server = text("HTTPS 주소 또는 Android 공유 링크", false);
-        server.setText(getSharedPreferences("settings", 0).getString("server", ""));
-        connection.addView(server);
-        shortLink = button("숫자 코드 받기", true);
-        unlink = button("연결 끊기", false);
-        row(connection, shortLink, unlink);
-        connection.addView(label("Minecraft에서 /lyrics link를 실행했다면 코드를 여기에 붙여 넣으세요.", 13, false));
-        code = text("HTTPS 연결 코드", true);
+        nickname = text("Minecraft 닉네임", false);
+        nickname.setFilters(new InputFilter[] { new InputFilter.LengthFilter(64) });
+        connection.addView(nickname);
+        saveNickname = button("닉네임 저장", true);
+        connection.addView(saveNickname);
+        connection.addView(label("서버 등록 · /lyrics link에서 받은 링크를 입력하세요.", 13, false));
+        code = text("서버 등록 링크", false);
         connection.addView(code);
-        var paste = button("붙여넣기", false);
+        paste = button("붙여넣기", false);
+        addServer = button("서버 등록", true);
+        row(connection, paste, addServer);
+        connection.addView(label("등록된 서버", 15, true));
+        servers = spinner(new String[0]);
+        connection.addView(servers);
         link = button("연결", true);
-        row(connection, paste, link);
+        unlink = button("연결 끊기", false);
+        removeServer = button("목록에서 삭제", false);
+        row(connection, link, unlink, removeServer);
         connected = label("연결 대기 중", 14, true);
         connection.addView(connected);
+        try {
+            directory = ServerDirectory.load(this);
+            nickname.setText(directory.nickname);
+            refreshServers(null);
+        } catch (Exception error) { localStatus = "이 휴대전화의 서버 목록을 읽지 못했습니다."; }
         paste.setOnClickListener(v -> {
             var clipboard = getSystemService(ClipboardManager.class);
             if (clipboard.hasPrimaryClip() && clipboard.getPrimaryClip() != null)
                 code.setText(clipboard.getPrimaryClip().getItemAt(0).coerceToText(this));
+            render();
         });
-        shortLink.setOnClickListener(v -> connect(true));
-        link.setOnClickListener(v -> connect(false));
+        saveNickname.setOnClickListener(v -> saveNickname());
+        addServer.setOnClickListener(v -> register());
+        link.setOnClickListener(v -> connect());
+        removeServer.setOnClickListener(v -> removeServer());
         unlink.setOnClickListener(v -> startService(new Intent(this, BridgeService.class).setAction("disconnect")));
 
         var media = card(page, "현재 재생");
@@ -102,10 +125,10 @@ public final class MainActivity extends Activity {
             public void afterTextChanged(Editable text) {}
         });
         media.addView(filter);
-        var permission = button("음악 감지를 위한 알림 접근 설정", false);
+        permission = button("음악 감지를 위한 알림 접근 설정", false);
         media.addView(permission);
         permission.setOnClickListener(v -> showMediaDisclosure());
-        var privacy = button("개인정보 처리방침", false);
+        privacy = button("개인정보 처리방침", false);
         media.addView(privacy);
         privacy.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
             "https://github.com/KRsan0412/SpotMusic/blob/main/android/PRIVACY.md"))));
@@ -144,9 +167,17 @@ public final class MainActivity extends Activity {
         save.setOnClickListener(v -> store(false));
         erase.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage("이 휴대전화에 저장한 키를 삭제할까요?")
             .setNegativeButton("취소", null).setPositiveButton("삭제", (dialog, which) -> store(true)).show());
+        var retained = getLastNonConfigurationInstance();
+        if (retained instanceof CompletableFuture<?>) {
+            @SuppressWarnings("unchecked")
+            var pending = (CompletableFuture<ServerDirectory.Server>) retained;
+            watchRegistration(pending);
+        }
         render();
         readServerLink(getIntent());
     }
+
+    @Override public Object onRetainNonConfigurationInstance() { return registration; }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -166,7 +197,14 @@ public final class MainActivity extends Activity {
         try {
             String address = link.getQueryParameter("origin");
             if (address == null || address.length() > 500) throw new IllegalArgumentException();
-            server.setText(Transport.origin(address).toString());
+            var origin = Transport.origin(address).resolve("/");
+            for (int index = 0; index < visibleServers.size(); index++) {
+                if (visibleServers.get(index).origin.equals(origin)) {
+                    servers.setSelection(index);
+                    return;
+                }
+            }
+            localStatus = "이 서버를 처음 사용하려면 Minecraft의 /lyrics link에서 받은 링크를 등록하세요.";
         } catch (IllegalArgumentException error) {
             new AlertDialog.Builder(this).setMessage("SpotMusic 서버 주소를 확인할 수 없습니다.")
                 .setPositiveButton("확인", null).show();
@@ -188,42 +226,159 @@ public final class MainActivity extends Activity {
             }).show();
     }
 
-    private void connect(boolean shortPair) {
-        String value = (shortPair ? server : code).getText().toString().trim();
+    private boolean nicknameSaved() {
+        return directory != null && !directory.nickname.isEmpty() && directory.nickname.equals(nickname.getText().toString().trim());
+    }
+
+    private void saveNickname() {
+        if (!saveNickname.isEnabled()) return;
+        String previous = directory.nickname;
+        directory.nickname = nickname.getText().toString().trim();
         try {
-            String address = value;
-            if (!shortPair) {
-                String[] fields = value.split("\\|", -1);
-                if (fields.length != 2 || !fields[1].matches("[A-Za-z0-9_-]{32}")) throw new IllegalArgumentException();
-                address = fields[0];
+            directory.save(this);
+            refreshServers(null);
+            localStatus = "Minecraft 닉네임을 저장했습니다.";
+        } catch (Exception error) {
+            directory.nickname = previous;
+            localStatus = "Minecraft 닉네임을 저장하지 못했습니다.";
+        }
+        render();
+    }
+
+    private void refreshServers(URI selected) {
+        visibleServers.clear();
+        var labels = new ArrayList<String>();
+        int selection = 0;
+        for (var server : directory.servers) {
+            if (!server.nickname.equalsIgnoreCase(directory.nickname)) continue;
+            if (server.origin.equals(selected)) selection = labels.size();
+            visibleServers.add(server);
+            labels.add(server.origin.getAuthority());
+        }
+        servers.setAdapter(adapter(labels.toArray(new String[0])));
+        if (!labels.isEmpty()) servers.setSelection(selection);
+    }
+
+    private ServerDirectory.Server selectedServer() {
+        int index = servers.getSelectedItemPosition();
+        return index >= 0 && index < visibleServers.size() ? visibleServers.get(index) : null;
+    }
+
+    private void register() {
+        if (!addServer.isEnabled() || !nicknameSaved() || registration != null) return;
+        final URI origin;
+        final String[] fields = code.getText().toString().trim().split("\\|", -1);
+        try {
+            if (fields.length != 2 || !fields[1].matches("[A-Za-z0-9_-]{32}")) throw new IllegalArgumentException();
+            origin = Transport.origin(fields[0]).resolve("/");
+        } catch (IllegalArgumentException error) {
+            localStatus = "Minecraft에서 받은 HTTPS 서버 등록 링크를 확인하세요.";
+            render();
+            return;
+        }
+        var context = getApplicationContext();
+        String saved = directory.nickname;
+        localStatus = "서버를 등록하는 중입니다.";
+        watchRegistration(CompletableFuture.supplyAsync(() -> {
+            try {
+                var payload = PersonalAiClient.object("flow", "register", "nickname", saved);
+                var reply = Transport.request(origin.resolve("/spotmusic/v1/pair"), "Authorization", "Bearer " + fields[1], payload, 5000);
+                String credential = reply.optString("registration");
+                if (!credential.matches("[A-Za-z0-9_-]{43}"))
+                    throw new IllegalStateException("서버 플러그인을 업데이트한 뒤 다시 시도하세요.");
+                var server = new ServerDirectory.Server(origin, saved, credential);
+                var updated = ServerDirectory.load(context);
+                updated.servers.removeIf(item -> item.origin.equals(origin) && item.nickname.equalsIgnoreCase(saved));
+                updated.servers.add(server);
+                updated.save(context);
+                return server;
+            } catch (Exception error) { throw new java.util.concurrent.CompletionException(error); }
+        }));
+        render();
+    }
+
+    private void watchRegistration(CompletableFuture<ServerDirectory.Server> pending) {
+        registration = pending;
+        pending.whenComplete((server, failure) -> ui.post(() -> {
+            if (isDestroyed() || registration != pending) return;
+            registration = null;
+            if (failure == null) {
+                try {
+                    directory = ServerDirectory.load(this);
+                    refreshServers(server.origin);
+                    code.setText("");
+                    localStatus = "서버를 등록했습니다. 연결 버튼을 누르세요.";
+                } catch (Exception error) { localStatus = "등록한 서버를 읽지 못했습니다."; }
+            } else {
+                Throwable cause = failure.getCause();
+                if (cause instanceof Transport.HttpFailure) {
+                    int status = ((Transport.HttpFailure) cause).status;
+                    if (status == 401) localStatus = "등록 링크가 만료되었습니다. /lyrics link를 다시 실행하세요.";
+                    else if (status == 403) localStatus = "게임에서 안내한 Minecraft 닉네임을 정확히 저장하세요.";
+                    else if (status == 429) localStatus = "등록 한도에 도달했습니다. 게임에서 /lyrics revoke 후 다시 등록하세요.";
+                    else localStatus = "서버 등록 오류 (HTTP " + status + ")";
+                } else if (cause instanceof IllegalStateException) localStatus = cause.getMessage();
+                else localStatus = "서버를 등록하거나 휴대전화에 저장하지 못했습니다.";
             }
-            var origin = shortPair ? Transport.sharedOrigin(address) : Transport.origin(address);
-            getSharedPreferences("settings", 0).edit().putString("server", origin.toString()).apply();
-            server.setText(origin.toString());
+            render();
+        }));
+    }
+
+    private void removeServer() {
+        var server = selectedServer();
+        if (!removeServer.isEnabled() || !nicknameSaved() || server == null) return;
+        int index = directory.servers.indexOf(server);
+        directory.servers.remove(index);
+        try {
+            directory.save(this);
+            refreshServers(null);
+            localStatus = "이 앱의 목록에서 서버를 삭제했습니다.";
+        } catch (Exception error) {
+            directory.servers.add(index, server);
+            localStatus = "서버 목록을 저장하지 못했습니다.";
+        }
+        render();
+    }
+
+    private void connect() {
+        var server = selectedServer();
+        if (!link.isEnabled() || !nicknameSaved() || server == null || BridgeService.snapshot.running) return;
+        try {
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                 requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1);
-            startForegroundService(new Intent(this, BridgeService.class).setAction(shortPair ? "short-pair" : "link").putExtra("invitation", value));
-            if (!shortPair) code.setText("");
-            connected.setText("서버에 연결하는 중입니다.");
+            startForegroundService(new Intent(this, BridgeService.class).setAction("connect")
+                .putExtra("origin", server.origin.toString()).putExtra("credential", server.credential)
+                .putExtra("nickname", directory.nickname));
+            localStatus = "서버에 연결하는 중입니다.";
             link.setEnabled(false);
-            shortLink.setEnabled(false);
-        } catch (IllegalArgumentException error) { connected.setText(shortPair ? "서버의 HTTPS 주소를 입력하세요." : "Minecraft에서 발급한 HTTPS 연결 코드를 입력하세요."); }
-        catch (IllegalStateException error) { connected.setText("앱을 화면에 열어 둔 상태에서 다시 연결하세요."); }
+        } catch (IllegalStateException error) { localStatus = "앱을 화면에 열어 둔 상태에서 다시 연결하세요."; }
+        connected.setText(localStatus);
     }
 
     private void render() {
         var snapshot = BridgeService.snapshot;
-        connected.setText(snapshot.status);
+        if (lastSnapshot != null && lastSnapshot != snapshot) localStatus = "";
+        lastSnapshot = snapshot;
+        connected.setText(!localStatus.isEmpty() ? localStatus : snapshot.status);
         playing.setText(snapshot.song.isEmpty() ? "감지된 음악이 없습니다." : snapshot.song);
-        link.setEnabled(!snapshot.running);
-        shortLink.setEnabled(!snapshot.running);
+        boolean idle = !snapshot.running && registration == null;
+        boolean saved = nicknameSaved();
+        boolean hasServer = selectedServer() != null;
+        nickname.setEnabled(idle);
+        saveNickname.setEnabled(idle && directory != null && !nickname.getText().toString().trim().isEmpty() && !saved);
+        code.setEnabled(idle && saved);
+        paste.setEnabled(idle && saved);
+        addServer.setEnabled(idle && saved && !code.getText().toString().trim().isEmpty());
+        servers.setEnabled(idle && saved);
+        link.setEnabled(idle && saved && hasServer);
+        removeServer.setEnabled(idle && saved && hasServer);
         unlink.setEnabled(snapshot.running);
-        code.setEnabled(!snapshot.running);
-        server.setEnabled(!snapshot.running);
+        permission.setEnabled(saved);
+        privacy.setEnabled(saved);
         var settings = snapshot.settings;
         String engine = settings.optString("engine");
         String model = settings.optString("model");
-        boolean ready = snapshot.origin != null && !engine.isEmpty();
+        boolean ready = saved && snapshot.origin != null && !engine.isEmpty();
         boolean privateMode = ready && "personal".equals(settings.optString("mode"));
         aiMode.setText(!ready ? "서버에 연결하면 AI 설정을 불러옵니다." :
             (privateMode ? "플레이어별 AI · 이 휴대전화의 키 사용" : "공용 AI · 서버 운영자 키 사용") + " · " + model);

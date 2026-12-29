@@ -51,13 +51,42 @@ internal static class SpotMusicWindows
 
         internal Bridge(Uri origin) { Origin = origin; }
 
-        internal async Task Link(string code, CancellationToken cancellation)
+        internal async Task<string> Register(string code, string nickname, CancellationToken cancellation)
         {
-            var result = await Post("pair", code, new Dictionary<string, object>(), cancellation);
+            var result = await Pair("register", code, nickname, cancellation);
+            return ReadCredential(result, "registration");
+        }
+
+        internal async Task Link(string credential, string nickname, Action waiting, CancellationToken cancellation)
+        {
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (true)
+            {
+                try
+                {
+                    token = ReadCredential(await Pair("connect", credential, nickname, cancellation), "token");
+                    return;
+                }
+                catch (BridgeFailure error)
+                {
+                    if (error.Status != 409 || elapsed.Elapsed >= TimeSpan.FromMinutes(3)) throw;
+                }
+                waiting();
+                await Task.Delay(1500, cancellation);
+            }
+        }
+
+        private Task<Dictionary<string, object>> Pair(string flow, string credential, string nickname, CancellationToken cancellation)
+        {
+            return Post("pair", credential, new Dictionary<string, object> { { "flow", flow }, { "nickname", nickname } }, cancellation);
+        }
+
+        private static string ReadCredential(Dictionary<string, object> result, string field)
+        {
             object value;
-            if (!result.TryGetValue("token", out value) || !(value is string) || !Regex.IsMatch((string)value, "^[A-Za-z0-9_-]{43}$"))
-                throw new InvalidOperationException("연결 응답 형식이 올바르지 않습니다.");
-            token = (string)value;
+            if (!result.TryGetValue(field, out value) || !(value is string) || !Regex.IsMatch((string)value, "^[A-Za-z0-9_-]{43}$"))
+                throw new InvalidOperationException("서버 플러그인을 업데이트한 뒤 다시 시도하세요.");
+            return (string)value;
         }
 
         internal Task<Dictionary<string, object>> Exchange(Dictionary<string, object> payload, CancellationToken cancellation)

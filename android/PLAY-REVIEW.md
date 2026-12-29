@@ -7,7 +7,7 @@
 - 기능 설명은 ‘사용자가 선택한 Minecraft 서버에 현재 재생 곡과 재생 위치를 보냅니다’입니다. 알림 접근 권한은 사용자가 동의한 뒤 Android의 활성 미디어 세션을 조회하는 데만 사용합니다. 알림 본문이나 메시지는 읽지 않습니다.
 - 포그라운드 서비스는 사용자가 도우미에서 시작한 음악 정보 동기화에 사용합니다. 앱 화면과 진행 알림에 연결 끊기 버튼이 있고, 연결을 종료하면 동기화 서비스가 중지됩니다. 서비스 유형은 `dataSync`입니다.
 - 개인 키는 사용자가 입력하며 Android Keystore로 보호됩니다. 개인 모드에서 키와 가사 요청은 사용자가 선택한 AI 제공자에 보내고, 서버에는 번역 결과만 전달됩니다. 음악 정보는 사용자가 연결한 Minecraft 서버에 전달됩니다.
-- 공개 개인정보 처리방침 URL은 [SpotMusic Android 개인정보 처리방침](https://github.com/KRsan0412/SpotMusic/blob/main/android/PRIVACY.md)입니다. Play Console의 검토용 접근 안내에는 테스트 서버를 이용하는 방법과 짧은 연결 코드 입력 순서를 적습니다. 실제 사용자 키와 연결 코드는 제공하지 않습니다.
+- 공개 개인정보 처리방침 URL은 [SpotMusic Android 개인정보 처리방침](https://github.com/KRsan0412/SpotMusic/blob/main/android/PRIVACY.md)입니다. Play Console의 검토용 접근 안내에는 테스트 서버의 Minecraft 계정으로 닉네임을 저장하고, `/lyrics link`로 서버를 등록하는 절차를 적습니다. 실제 사용자 키와 연결 코드는 제공하지 않습니다.
 
 ## 테스트 및 서명
 

@@ -16,25 +16,24 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 
 final class LyricsMenu implements InventoryHolder {
-    private static final int ANDROID = 13;
-    private static final int LINK = 11;
-    private static final int PLAYBACK = 15;
-    private static final int PLACEMENT = 19;
-    private static final int DISTANCE = 21;
-    private static final int SIZE = 22;
-    private static final int ANIMATION = 23;
-    private static final int COLORS = 25;
-    private static final int SHOW_LYRICS = 29;
-    private static final int SHARE_LYRICS = 30;
-    private static final int SHARE_TITLE = 32;
-    private static final int BOSS_BAR = 33;
-    private static final int GLOBAL_OFFSET = 37;
-    private static final int TRACK_OFFSET = 39;
-    private static final int PROVIDERS = 41;
-    private static final int AI = 43;
-    private static final int HELP = 4;
+    private static final int LINK = 2;
+    private static final int PLAYBACK = 4;
+    private static final int HELP = 6;
+    private static final int PLACEMENT = 10;
+    private static final int DISTANCE = 12;
+    private static final int SIZE = 13;
+    private static final int ANIMATION = 14;
+    private static final int COLORS = 16;
+    private static final int SHOW_LYRICS = 20;
+    private static final int SHARE_LYRICS = 21;
+    private static final int SHARE_TITLE = 23;
+    private static final int BOSS_BAR = 24;
+    private static final int GLOBAL_OFFSET = 28;
+    private static final int TRACK_OFFSET = 30;
+    private static final int PROVIDERS = 32;
+    private static final int AI = 34;
 
-    private final Inventory inventory = Bukkit.createInventory(this, 45, Component.text("가사 설정"));
+    private final Inventory inventory = Bukkit.createInventory(this, 36, Component.text("가사 설정"));
 
     @Override
     public Inventory getInventory() {
@@ -43,10 +42,8 @@ final class LyricsMenu implements InventoryHolder {
 
     void refresh(PlayerPreferences preferences, Playback playback, boolean automatic) {
         String trackOffset = playback == null ? "곡을 먼저 불러오세요" : offset(preferences.trackOffset(playback.track.key()));
-        inventory.setItem(LINK, icon(Material.JUKEBOX, "도우미 연결", automatic ? "연결됨" : "연결 안 됨",
-            "좌클릭: 연결 코드 · 우클릭: 연결 해제"));
-        inventory.setItem(ANDROID, icon(Material.RECOVERY_COMPASS, "Android 숫자 코드 연결",
-            "채팅에 서버 주소와 연결 방법 표시", "채팅 복사 없이 연결 가능"));
+        inventory.setItem(LINK, icon(Material.JUKEBOX, "도우미 서버 등록", automatic ? "연결됨" : "연결 안 됨",
+            "좌클릭: 등록 링크 · 우클릭: 연결 해제"));
         inventory.setItem(PLACEMENT, icon(Material.ENDER_EYE, "가사 배치", preferences.placement.label,
             "고정 · 시야 따라가기 · 주변"));
         inventory.setItem(PROVIDERS, icon(Material.HOPPER, "가사 제공자 우선순위", "아이템 순서를 바꿔 검색 우선순위 설정"));
@@ -93,11 +90,7 @@ final class LyricsMenu implements InventoryHolder {
             case LINK -> {
                 if (reset) return;
                 if (click.isRightClick()) plugin.unlink(player, session);
-                else plugin.linkFromMenu(player, this, false);
-                return;
-            }
-            case ANDROID -> {
-                if (!reset) plugin.linkFromMenu(player, this, true);
+                else plugin.linkFromMenu(player, this);
                 return;
             }
             case PROVIDERS, AI -> {

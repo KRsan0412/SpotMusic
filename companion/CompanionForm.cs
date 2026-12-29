@@ -15,10 +15,16 @@ internal sealed class CompanionForm : Form
     private static readonly Color Accent = Color.FromArgb(122, 88, 226);
     private static readonly Color Muted = Color.FromArgb(185, 179, 204);
     private readonly TextBox invitation = Input(false);
+    private readonly TextBox nickname = Input(false);
     private readonly TextBox secret = Input(true);
     private readonly TextBox source = Input(false);
     private readonly ComboBox provider = Choice();
     private readonly ComboBox model = Choice();
+    private readonly ComboBox servers = Choice();
+    private readonly Button saveNickname = ButtonFor("닉네임 저장", true);
+    private readonly Button addServer = ButtonFor("서버 등록", true);
+    private readonly Button removeServer = ButtonFor("목록에서 삭제", false);
+    private readonly Button paste = ButtonFor("붙여넣기", false);
     private readonly Button connect = ButtonFor("연결", true);
     private readonly Button disconnect = ButtonFor("연결 끊기", false);
     private readonly Button models = ButtonFor("모델 불러오기", false);
@@ -33,6 +39,8 @@ internal sealed class CompanionForm : Form
     private CancellationTokenSource lifetime;
     private SpotMusicWindows.Bridge bridge;
     private PersonalAi personal;
+    private ServerDirectory directory;
+    private bool registering;
     private bool ready, personalMode, closing, disconnecting;
     private string lastCatalog = "";
     private const string DefaultModel = "서버 기본 모델";
@@ -54,10 +62,16 @@ internal sealed class CompanionForm : Form
         Controls.Add(page);
         page.Controls.Add(LabelFor("SpotMusic", 24, true), 0, 0);
         var linkCard = Section(page, 1, "서버 연결");
-        linkCard.Controls.Add(LabelFor("Minecraft의 /lyrics link에서 받은 코드를 붙여 넣으세요.", 10, false));
+        linkCard.Controls.Add(LabelFor("Minecraft 닉네임", 10, true));
+        nickname.MaxLength = 64;
+        linkCard.Controls.Add(nickname);
+        ButtonRow(linkCard, saveNickname);
+        linkCard.Controls.Add(LabelFor("서버 등록 · Minecraft의 /lyrics link에서 받은 링크를 입력하세요.", 10, false));
         linkCard.Controls.Add(invitation);
-        var paste = ButtonFor("붙여넣기", false);
-        ButtonRow(linkCard, paste, connect, disconnect);
+        ButtonRow(linkCard, paste, addServer);
+        linkCard.Controls.Add(LabelFor("등록된 서버", 10, true));
+        linkCard.Controls.Add(servers);
+        ButtonRow(linkCard, connect, disconnect, removeServer);
         linkCard.Controls.Add(connection);
 
         var playbackCard = Section(page, 2, "현재 재생");
@@ -78,6 +92,12 @@ internal sealed class CompanionForm : Form
         aiCard.Controls.Add(aiStatus);
 
         paste.Click += delegate { if (Clipboard.ContainsText()) invitation.Text = Clipboard.GetText(); };
+        nickname.TextChanged += delegate { UpdateButtons(); };
+        invitation.TextChanged += delegate { UpdateButtons(); };
+        servers.SelectedIndexChanged += delegate { UpdateButtons(); };
+        saveNickname.Click += delegate { SaveNickname(); };
+        addServer.Click += async delegate { await Register(); };
+        removeServer.Click += delegate { RemoveServer(); };
         connect.Click += async delegate { await Connect(); };
         disconnect.Click += async delegate { await Disconnect(); };
         provider.SelectionChangeCommitted += delegate {
@@ -105,21 +125,119 @@ internal sealed class CompanionForm : Form
             Close();
         };
         AcceptButton = connect;
+        try { directory = ServerDirectory.Load(); }
+        catch (Exception) { connection.Text = "이 Windows 계정의 서버 목록을 읽지 못했습니다."; }
+        if (directory != null)
+        {
+            nickname.Text = directory.Nickname;
+            RefreshServers(null);
+        }
         UpdateButtons();
     }
 
     private string Engine { get { return provider.SelectedIndex == 1 ? "gemini" : "openai"; } }
-
-    private async Task Connect()
+    private bool NicknameSaved
     {
-        if (lifetime != null) return;
+        get { return directory != null && directory.Nickname.Length != 0 && directory.Nickname == nickname.Text.Trim(); }
+    }
+
+    private void SaveNickname()
+    {
+        if (!saveNickname.Enabled) return;
+        string previous = directory.Nickname;
+        directory.Nickname = nickname.Text.Trim();
+        try
+        {
+            directory.Save();
+            RefreshServers(null);
+            connection.Text = "Minecraft 닉네임을 저장했습니다.";
+        }
+        catch (Exception)
+        {
+            directory.Nickname = previous;
+            connection.Text = "Minecraft 닉네임을 저장하지 못했습니다.";
+        }
+        UpdateButtons();
+    }
+
+    private void RefreshServers(RegisteredServer selected)
+    {
+        servers.Items.Clear();
+        foreach (var server in directory.Servers.Where(item => String.Equals(item.Nickname, directory.Nickname, StringComparison.OrdinalIgnoreCase)))
+            servers.Items.Add(server);
+        if (selected != null) servers.SelectedItem = selected;
+        else if (servers.Items.Count > 0) servers.SelectedIndex = 0;
+    }
+
+    private async Task Register()
+    {
+        if (!addServer.Enabled) return;
         Uri origin;
         string code;
         if (!SpotMusicWindows.ReadInvitation(invitation.Text, out origin, out code))
         {
-            connection.Text = "올바른 연결 코드를 입력하세요.";
+            connection.Text = "Minecraft에서 받은 서버 등록 링크를 확인하세요.";
             return;
         }
+        registering = true;
+        UpdateButtons();
+        connection.Text = "서버를 등록하는 중입니다.";
+        try
+        {
+            using (var client = new SpotMusicWindows.Bridge(origin))
+            {
+                string credential = await client.Register(code, directory.Nickname, CancellationToken.None);
+                var server = new RegisteredServer { Address = origin.AbsoluteUri, Nickname = directory.Nickname, Credential = credential };
+                var previous = directory.Servers;
+                directory.Servers = previous.Where(item => item.Address != server.Address ||
+                    !String.Equals(item.Nickname, server.Nickname, StringComparison.OrdinalIgnoreCase)).ToList();
+                directory.Servers.Add(server);
+                try { directory.Save(); }
+                catch { directory.Servers = previous; throw; }
+                invitation.Clear();
+                RefreshServers(server);
+                connection.Text = "서버를 등록했습니다. 연결 버튼을 누르세요.";
+            }
+        }
+        catch (SpotMusicWindows.BridgeFailure error)
+        {
+            connection.Text = error.Status == 403 ? "게임에서 안내한 Minecraft 닉네임을 정확히 저장하세요."
+                : error.Status == 401 ? "등록 링크가 만료되었습니다. /lyrics link를 다시 실행하세요."
+                : error.Status == 429 ? "등록 한도에 도달했습니다. 게임에서 /lyrics revoke 후 다시 등록하세요." : error.Message;
+        }
+        catch (InvalidOperationException error) { connection.Text = error.Message; }
+        catch (Exception) { connection.Text = "서버를 등록하거나 Windows에 저장하지 못했습니다."; }
+        finally
+        {
+            registering = false;
+            UpdateButtons();
+        }
+    }
+
+    private void RemoveServer()
+    {
+        var server = servers.SelectedItem as RegisteredServer;
+        if (!removeServer.Enabled || server == null) return;
+        int index = directory.Servers.IndexOf(server);
+        directory.Servers.RemoveAt(index);
+        try
+        {
+            directory.Save();
+            RefreshServers(null);
+            connection.Text = "이 앱의 목록에서 서버를 삭제했습니다.";
+        }
+        catch (Exception)
+        {
+            directory.Servers.Insert(index, server);
+            connection.Text = "서버 목록을 저장하지 못했습니다.";
+        }
+    }
+
+    private async Task Connect()
+    {
+        var server = servers.SelectedItem as RegisteredServer;
+        if (!connect.Enabled || server == null) return;
+        var origin = new Uri(server.Address);
         lifetime = new CancellationTokenSource();
         disconnecting = false;
         var run = lifetime;
@@ -129,8 +247,8 @@ internal sealed class CompanionForm : Form
         connection.Text = "서버에 연결하는 중입니다.";
         try
         {
-            await client.Link(code, run.Token);
-            invitation.Clear();
+            await client.Link(server.Credential, directory.Nickname,
+                () => connection.Text = "Minecraft에서 이 서버에 접속하면 자동으로 연결합니다.", run.Token);
             connection.Text = origin.Authority + " · 연결됨";
             using (var keys = new PersonalAi(origin))
             {
@@ -143,7 +261,9 @@ internal sealed class CompanionForm : Form
         catch (SpotMusicWindows.BridgeFailure error)
         {
             connection.Text = disconnecting ? "연결이 해제되었습니다."
-                : error.Status == 401 ? "연결 코드가 만료되었거나 연결이 해제되었습니다. 새 코드를 발급하세요." : error.Message;
+                : error.Status == 401 ? "연결이 종료되었습니다. 다시 연결하고, 계속 실패하면 서버를 다시 등록하세요."
+                : error.Status == 403 ? "저장한 닉네임과 접속한 플레이어 닉네임이 다릅니다."
+                : error.Status == 409 ? "Minecraft 접속 대기 시간이 지났습니다." : error.Message;
         }
         catch (Exception error) { connection.Text = "서버나 Windows 미디어에 연결하지 못했습니다. (" + error.GetType().Name + ")"; }
         finally
@@ -278,11 +398,18 @@ internal sealed class CompanionForm : Form
 
     private void UpdateButtons()
     {
-        connect.Enabled = lifetime == null;
+        bool idle = lifetime == null && !registering;
+        bool saved = NicknameSaved;
+        nickname.Enabled = idle;
+        saveNickname.Enabled = idle && directory != null && nickname.Text.Trim().Length > 0 && !saved;
+        invitation.ReadOnly = !idle || !saved;
+        paste.Enabled = idle && saved;
+        addServer.Enabled = idle && saved && invitation.Text.Trim().Length > 0;
+        servers.Enabled = idle && saved;
+        connect.Enabled = removeServer.Enabled = idle && saved && servers.SelectedItem != null;
         disconnect.Enabled = lifetime != null && !closing && !disconnecting;
-        invitation.ReadOnly = lifetime != null;
-        models.Enabled = test.Enabled = model.Enabled = provider.Enabled = ready;
-        secret.Enabled = save.Enabled = ready && personalMode && bridge != null && bridge.Origin.Scheme == "https";
+        models.Enabled = test.Enabled = model.Enabled = provider.Enabled = saved && ready;
+        secret.Enabled = save.Enabled = saved && ready && personalMode && bridge != null && bridge.Origin.Scheme == "https";
         erase.Enabled = secret.Enabled && personal != null && personal.HasKey(Engine);
     }
 

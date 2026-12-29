@@ -50,7 +50,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 public final class SpotMusicPlugin extends JavaPlugin implements Listener {
-    private static final List<String> ACTIONS = List.of("first", "link", "android", "pair", "unlink", "find", "local", "demo", "start", "pause", "seek", "stop", "help", "contact", "reload");
+    private static final List<String> ACTIONS = List.of("first", "link", "android", "pair", "unlink", "revoke", "find", "local", "demo", "start", "pause", "seek", "stop", "help", "contact", "reload");
     private static final String GUIDE_PERMISSION = "spotmusic.setup";
     private static final String RELOAD_PERMISSION = "spotmusic.reload";
     private static final String GUIDE_PENDING = "first-run-guide-pending";
@@ -135,6 +135,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     private BukkitTask saveTask;
     private LyricsLibrary library;
     private PlaybackBridge bridge;
+    private CompanionRegistrations registrations;
     private FunnelAddress funnel;
     private AiLyrics ai;
     private AiModelCatalog modelCatalog;
@@ -247,6 +248,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             case "android" -> androidLink(player);
             case "pair" -> claimMobilePair(player, session, args);
             case "unlink" -> unlink(player, session);
+            case "revoke" -> revokeCompanions(player, session);
             case "find" -> find(player, session, String.join(" ", Arrays.copyOfRange(args, 1, args.length)));
             case "local" -> {
                 if (args.length != 2) message(player, "/lyrics local <파일ID>", NamedTextColor.YELLOW);
@@ -332,7 +334,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
                     if (player == null) session.displays.clear();
                     else {
                         session.displays.clear(player);
-                        message(player, "Windows 연결 설정이 바뀌었습니다. 연결하려면 /lyrics link를 다시 실행하세요.", NamedTextColor.YELLOW);
+                        message(player, "도우미 연결 설정이 바뀌었습니다. 도우미에서 서버에 다시 연결하세요.", NamedTextColor.YELLOW);
                     }
                 } else {
                     session.automatic.lookupGeneration++;
@@ -363,11 +365,24 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             if (previous != null && previous.port() == port) {
                 previous.setPublicUrl(address);
                 next = previous;
-            } else next = new PlaybackBridge(port, address);
+            } else {
+                if (registrations == null) registrations = new CompanionRegistrations(getDataFolder().toPath().resolve("companion-registrations.properties"));
+                next = new PlaybackBridge(port, address, registrations);
+                for (Player player : Bukkit.getOnlinePlayers()) next.joined(player.getUniqueId(), player.getName());
+            }
             if (useFunnel) nextFunnel = new FunnelAddress(port);
+            else next.useDiscoveredUrl(null);
         }
         bridge = next;
         funnel = nextFunnel;
+        if (nextFunnel != null) {
+            PlaybackBridge active = next;
+            FunnelAddress discovery = nextFunnel;
+            discovery.resolve(task -> getServer().getScheduler().runTaskAsynchronously(this, task))
+                .thenAccept(address -> onServer(() -> {
+                    if (bridge == active && funnel == discovery) active.useDiscoveredUrl(address);
+                }));
+        }
         if (previous == null || previous == next) return false;
         previous.close();
         return true;
@@ -655,11 +670,11 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         resolveLink(player, true);
     }
 
-    void linkFromMenu(Player player, LyricsMenu menu, boolean android) {
+    void linkFromMenu(Player player, LyricsMenu menu) {
         onServer(() -> {
             if (!player.isOnline() || player.getOpenInventory().getTopInventory().getHolder() != menu) return;
             player.closeInventory();
-            resolveLink(player, android);
+            link(player);
         });
     }
 
@@ -679,7 +694,10 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             .whenComplete((address, error) -> onServer(() -> {
                 Player online = Bukkit.getPlayer(id);
                 if (online == null || sessions.get(id) != session || session.linkRequest != request) return;
-                if (error == null) sendLink(online, address, androidShare);
+                if (error == null) {
+                    bridge.useDiscoveredUrl(address);
+                    sendLink(online, address, androidShare);
+                }
                 else {
                     Throwable cause = lookupCause(error);
                     String detail = cause instanceof IOException ? cause.getMessage() : "Tailscale Funnel 주소를 확인하지 못했습니다.";
@@ -727,24 +745,39 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     }
 
     private void sendInvitation(Player player, URI address) {
-        String code = bridge.invitation(player.getUniqueId(), address);
-        player.sendMessage(Component.text("[도우미 연결 코드 복사]", NamedTextColor.LIGHT_PURPLE)
+        String code = bridge.invitation(player.getUniqueId(), player.getName(), address);
+        player.sendMessage(Component.text("[서버 등록 링크 복사]", NamedTextColor.LIGHT_PURPLE)
             .clickEvent(ClickEvent.copyToClipboard(code))
-            .append(Component.text(" 아래 내용을 3분 안에 도우미에 붙여 넣거나 공백 없이 입력하세요.", NamedTextColor.GRAY)));
+            .append(Component.text(" 아래 링크를 3분 안에 도우미의 서버 등록 칸에 입력하세요.", NamedTextColor.GRAY)));
         int separator = code.lastIndexOf('|');
         player.sendMessage(Component.text(code.substring(0, separator), NamedTextColor.AQUA)
             .append(Component.text("|", NamedTextColor.WHITE))
             .append(Component.text(code.substring(separator + 1), NamedTextColor.GOLD)));
-        if (code.startsWith("https://")) {
-            message(player, "휴대전화에서 직접 입력하려면 /lyrics android로 숫자 코드 연결을 시작할 수도 있습니다.", NamedTextColor.GRAY);
-        }
+        message(player, "도우미에 저장할 Minecraft 닉네임: " + player.getName(), NamedTextColor.AQUA);
+        message(player, "등록 후에는 도우미에서 저장한 서버를 선택하고 연결을 누르면 됩니다.", NamedTextColor.GRAY);
     }
 
     void unlink(Player player, Session session) {
         session.request++;
         leaveAutomatic(player, session);
         refreshMenu(player, session);
-        message(player, "Windows 자동 싱크 연결을 해제했습니다.", NamedTextColor.GRAY);
+        message(player, "도우미 연결을 해제했습니다. 등록한 기기는 다시 연결할 수 있습니다.", NamedTextColor.GRAY);
+    }
+
+    private void revokeCompanions(Player player, Session session) {
+        try {
+            if (bridge != null) bridge.revokeRegistrations(player.getUniqueId());
+            else {
+                if (registrations == null) registrations = new CompanionRegistrations(getDataFolder().toPath().resolve("companion-registrations.properties"));
+                registrations.revoke(player.getUniqueId());
+            }
+            leaveAutomatic(player, session);
+            refreshMenu(player, session);
+            message(player, "모든 도우미의 서버 등록을 해제했습니다.", NamedTextColor.GREEN);
+        } catch (IOException error) {
+            getLogger().log(Level.WARNING, "Could not revoke companion registrations.", error);
+            message(player, "도우미 등록을 해제하지 못했습니다.", NamedTextColor.RED);
+        }
     }
 
     private void leaveAutomatic(Player player, Session session) {
@@ -1527,7 +1560,9 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
-        offerFirstRunGuide(event.getPlayer());
+        Player player = event.getPlayer();
+        if (bridge != null) bridge.joined(player.getUniqueId(), player.getName());
+        offerFirstRunGuide(player);
     }
 
     private void offerFirstRunGuide(Player player) {
@@ -1541,7 +1576,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         UUID player = event.getPlayer().getUniqueId();
-        if (bridge != null) bridge.disconnect(player);
+        if (bridge != null) bridge.left(player);
         Session session = sessions.remove(player);
         if (session != null) session.displays.clear(event.getPlayer());
     }
@@ -1568,9 +1603,8 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         message(player, "/lyrics first — SpotMusic 시작 가이드", NamedTextColor.GRAY);
         if (player.hasPermission(RELOAD_PERMISSION)) message(player, "/lyrics reload — SpotMusic 설정 다시 불러오기", NamedTextColor.GRAY);
         if (player.hasPermission(CONTACT_PERMISSION)) message(player, "/lyrics contact — 서버의 LRCLIB 연락처 설정", NamedTextColor.GRAY);
-        message(player, "/lyrics link · /lyrics unlink — Windows 자동 싱크 연결 · 해제", NamedTextColor.GRAY);
-        message(player, "/lyrics pair 숫자코드 — Android 도우미의 짧은 연결 코드 확인", NamedTextColor.GRAY);
-        message(player, "/lyrics android — Android 도우미용 서버 주소와 숫자 코드 연결 안내", NamedTextColor.GRAY);
+        message(player, "/lyrics link · /lyrics unlink — 서버 등록 링크 발급 · 현재 연결 해제", NamedTextColor.GRAY);
+        message(player, "/lyrics revoke — 등록된 모든 도우미의 접속 권한 해제", NamedTextColor.GRAY);
         message(player, "/lyrics find 제목 [| 가수] [| 앨범] [| 길이(초)] — LRCLIB에서 불러오기", NamedTextColor.GRAY);
         message(player, "/lyrics local 파일ID · /lyrics demo — 로컬 가사 · 데모", NamedTextColor.GRAY);
         message(player, "/lyrics start [초] · /lyrics pause · /lyrics seek <초> · /lyrics stop", NamedTextColor.GRAY);
