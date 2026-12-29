@@ -244,7 +244,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "link" -> link(player);
-            case "android" -> resolveLink(player, true);
+            case "android" -> androidLink(player);
             case "pair" -> claimMobilePair(player, session, args);
             case "unlink" -> unlink(player, session);
             case "find" -> find(player, session, String.join(" ", Arrays.copyOfRange(args, 1, args.length)));
@@ -651,9 +651,21 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         resolveLink(player, false);
     }
 
+    void androidLink(Player player) {
+        resolveLink(player, true);
+    }
+
+    void linkFromMenu(Player player, LyricsMenu menu, boolean android) {
+        onServer(() -> {
+            if (!player.isOnline() || player.getOpenInventory().getTopInventory().getHolder() != menu) return;
+            player.closeInventory();
+            resolveLink(player, android);
+        });
+    }
+
     private void resolveLink(Player player, boolean androidShare) {
         if (bridge == null) {
-            message(player, "이 서버에서 Windows 자동 싱크를 사용할 수 없습니다.", NamedTextColor.YELLOW);
+            message(player, "이 서버에서 도우미 자동 싱크를 사용할 수 없습니다.", NamedTextColor.YELLOW);
             return;
         }
         if (funnel == null) {
@@ -687,10 +699,13 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             return;
         }
         String url = link.toASCIIString();
+        String origin = link.resolve("/").toASCIIString().replaceFirst("/$", "");
+        message(player, "Android 도우미의 서버 주소 칸에 아래 주소를 입력하세요.", NamedTextColor.GRAY);
+        message(player, origin, NamedTextColor.AQUA);
+        message(player, "도우미에서 숫자 코드 받기를 누른 뒤, Minecraft에서 /lyrics pair 숫자8자리를 입력하세요.", NamedTextColor.GRAY);
         player.sendMessage(Component.text("[Android 공유 링크 복사]", NamedTextColor.LIGHT_PURPLE)
             .clickEvent(ClickEvent.copyToClipboard(url))
-            .append(Component.text("  ", NamedTextColor.GRAY))
-            .append(Component.text(url, NamedTextColor.AQUA).clickEvent(ClickEvent.openUrl(url))));
+            .append(Component.text("  [브라우저에서 열기]", NamedTextColor.AQUA).clickEvent(ClickEvent.openUrl(url))));
     }
 
     private void claimMobilePair(Player player, Session session, String[] args) {
@@ -715,7 +730,14 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         String code = bridge.invitation(player.getUniqueId(), address);
         player.sendMessage(Component.text("[도우미 연결 코드 복사]", NamedTextColor.LIGHT_PURPLE)
             .clickEvent(ClickEvent.copyToClipboard(code))
-            .append(Component.text(" 3분 안에 SpotMusic Windows 또는 Android 도우미에 붙여 넣으세요.", NamedTextColor.GRAY)));
+            .append(Component.text(" 아래 내용을 3분 안에 도우미에 붙여 넣거나 공백 없이 입력하세요.", NamedTextColor.GRAY)));
+        int separator = code.lastIndexOf('|');
+        player.sendMessage(Component.text(code.substring(0, separator), NamedTextColor.AQUA)
+            .append(Component.text("|", NamedTextColor.WHITE))
+            .append(Component.text(code.substring(separator + 1), NamedTextColor.GOLD)));
+        if (code.startsWith("https://")) {
+            message(player, "휴대전화에서 직접 입력하려면 /lyrics android로 숫자 코드 연결을 시작할 수도 있습니다.", NamedTextColor.GRAY);
+        }
     }
 
     void unlink(Player player, Session session) {
@@ -1548,7 +1570,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         if (player.hasPermission(CONTACT_PERMISSION)) message(player, "/lyrics contact — 서버의 LRCLIB 연락처 설정", NamedTextColor.GRAY);
         message(player, "/lyrics link · /lyrics unlink — Windows 자동 싱크 연결 · 해제", NamedTextColor.GRAY);
         message(player, "/lyrics pair 숫자코드 — Android 도우미의 짧은 연결 코드 확인", NamedTextColor.GRAY);
-        message(player, "/lyrics android — Android 도우미용 서버 주소 공유 링크", NamedTextColor.GRAY);
+        message(player, "/lyrics android — Android 도우미용 서버 주소와 숫자 코드 연결 안내", NamedTextColor.GRAY);
         message(player, "/lyrics find 제목 [| 가수] [| 앨범] [| 길이(초)] — LRCLIB에서 불러오기", NamedTextColor.GRAY);
         message(player, "/lyrics local 파일ID · /lyrics demo — 로컬 가사 · 데모", NamedTextColor.GRAY);
         message(player, "/lyrics start [초] · /lyrics pause · /lyrics seek <초> · /lyrics stop", NamedTextColor.GRAY);

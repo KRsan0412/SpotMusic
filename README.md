@@ -32,9 +32,11 @@ Android 8 이상에서는 APK를 설치하고 앱의 **음악 감지를 위한 �
 
 Play Protect가 GitHub APK를 **기기 보호를 위해 차단**했다고 표시할 수 있습니다. Android의 다른 앱 재생 상태를 감지하는 데 사용하는 알림 접근 권한에 적용되는 설치 제한입니다. [Google Play Protect 개발자 안내](https://developers.google.com/android/play-protect/warning-dev-guidance) · [Android 개인정보 처리방침](android/PRIVACY.md)
 
-**휴대전화에서 Minecraft Bedrock을 플레이하는 경우**에는 운영자가 Minecraft에서 `/lyrics android`로 받은 공유 링크를 친구에게 한 번 보내면 됩니다. 휴대전화 브라우저에서 링크를 열고 **Android 도우미 열기**를 누르면 복잡한 Funnel 주소가 자동으로 채워집니다. 메신저 내부 브라우저에서 앱이 열리지 않으면 Chrome에서 링크를 열거나 공유 링크를 도우미의 서버 주소 칸에 그대로 붙여 넣으세요.
+**휴대전화에서 Minecraft Bedrock을 플레이하는 경우**에는 게임에서 `/lyrics android`를 실행하거나 `/lyrics` 메뉴의 **Android 숫자 코드 연결**을 누릅니다. 채팅에 표시된 HTTPS 주소를 Android 도우미의 서버 주소 칸에 입력합니다. 운영자가 보낸 공유 링크가 있다면 브라우저에서 **Android 도우미 열기**를 눌러 주소를 자동으로 채울 수도 있습니다.
 
 도우미에서 **숫자 코드 받기**를 누른 뒤 Minecraft에 들어갑니다. 앱이나 알림에 표시된 숫자 8자리를 Minecraft에서 `/lyrics pair 12345678`처럼 입력하면 백그라운드에서 연결됩니다. 코드는 3분 동안 한 번만 승인할 수 있고, 주소는 다음 연결을 위해 휴대전화에 저장됩니다.
+
+일반 연결은 `/lyrics link` 또는 메뉴의 **도우미 연결**을 사용합니다. 채팅에 표시된 `주소|코드`를 3분 안에 도우미에 붙여 넣거나 공백 없이 입력합니다.
 
 기본 연결 주소는 `http://127.0.0.1:8765`로, Paper와 도우미가 같은 PC에 있을 때 사용할 수 있습니다. 다른 PC에서는 도우미가 접속할 수 있는 HTTPS 주소가 필요합니다. SpotMusic은 로컬 HTTP 서버를 시작하고 설정된 HTTPS 주소를 연결 코드에 넣습니다. HTTPS 주소를 만드는 데 필요한 DNS, 인증서, 공유기 설정은 서버 운영 환경에서 구성합니다.
 

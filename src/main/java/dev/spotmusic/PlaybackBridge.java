@@ -123,7 +123,13 @@ final class PlaybackBridge implements AutoCloseable {
     synchronized String invitation(UUID player, URI discoveredAddress) {
         long now = System.nanoTime();
         invitations.values().removeIf(invite -> invite.player().equals(player) || now - invite.expiresNanos() >= 0);
-        String code = token(24);
+        // Keep the existing 32-character wire format and omit easily confused glyphs.
+        String alphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+        StringBuilder characters = new StringBuilder(32);
+        for (int index = 0; index < 32; index++) {
+            characters.append(alphabet.charAt(random.nextInt(alphabet.length())));
+        }
+        String code = characters.toString();
         URI address = discoveredAddress == null ? publicUrl : discoveredAddress;
         invitations.put(code, new Invitation(player, address, now + CODE_LIFETIME));
         return address.toASCIIString().replaceFirst("/$", "") + "|" + code;
