@@ -13,7 +13,7 @@ using System.Windows.Forms;
 using Windows.Foundation;
 using Windows.Media.Control;
 
-internal static class SpotMusicWindows
+internal static partial class SpotMusicWindows
 {
     private const long MaxMilliseconds = 7200000;
 
@@ -39,7 +39,7 @@ internal static class SpotMusicWindows
         return true;
     }
 
-    internal sealed class Bridge : IDisposable
+    internal sealed partial class Bridge : IDisposable
     {
         private readonly HttpClient client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
         {

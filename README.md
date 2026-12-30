@@ -15,6 +15,8 @@ Paper 26.4.1용 가사 표시 플러그인입니다. 현재 곡명은 닉네임 
 
 처음 설치한 서버에서는 권한이 있는 관리자에게 **[SpotMusic 시작 가이드]**를 한 번 안내합니다. 채팅에서 클릭하거나 `/lyrics first`를 입력하면 Tailscale 다운로드 링크, 서버용 명령 및 설정 복사 버튼, Windows 도우미 연결 순서가 표시됩니다. 기존 서버에서도 `/lyrics first`로 가이드를 열 수 있습니다. 콘솔 명령은 `lyrics first`입니다.
 
+게임이나 서버 콘솔에서 `/lyrics version`으로 SpotMusic과 [ivLyrics 애드온](https://github.com/KRsan0412/SpotMusic-ivLyricsAddon)의 설치 버전과 GitHub 최신 정식 릴리즈를 확인합니다. 새 버전 안내를 클릭하면 다운로드 페이지가 열립니다. 조회 결과는 10분간 재사용합니다. Windows 도우미는 연결한 서버에서 애드온이 활성화된 경우에만 ivLyrics 공유와 오프셋 설정을 표시합니다.
+
 관리자는 `/lyrics reload`로 `config.yml`, `preferences.yml`, `ai-keys.yml`을 다시 읽어 적용할 수 있습니다. 콘솔에서는 `lyrics reload`를 입력합니다. 브리지 포트를 바꾸거나 브리지를 끄면 기존 Windows 연결이 종료됩니다. 로컬 가사 파일을 수정했다면 다음 `/lyrics local`에서 새 내용을 읽습니다.
 
 `/lyrics contact`는 현재 설정 상태를 확인합니다. `/lyrics contact auto`는 직접 설정한 값을 지우고 서버 웹사이트 자동 감지로 돌아갑니다. LRCLIB는 요청을 식별하기 위해 앱 이름·버전과 웹사이트 주소 또는 이메일을 요구합니다. 일반 조회에는 API 키가 필요 없습니다. [LRCLIB API 문서](https://lrclib.net/docs)

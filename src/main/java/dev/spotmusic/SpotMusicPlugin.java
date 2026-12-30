@@ -52,7 +52,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 public final class SpotMusicPlugin extends JavaPlugin implements Listener {
-    private static final List<String> ACTIONS = List.of("first", "link", "android", "pair", "unlink", "revoke", "find", "local", "demo", "start", "pause", "seek", "stop", "help", "contact", "reload");
+    private static final List<String> ACTIONS = List.of("first", "version", "link", "android", "pair", "unlink", "revoke", "find", "local", "demo", "start", "pause", "seek", "stop", "help", "contact", "reload");
+    private final VersionCheck versions = new VersionCheck(this);
     private static final String GUIDE_PERMISSION = "spotmusic.setup";
     private static final String RELOAD_PERMISSION = "spotmusic.reload";
     private static final String GUIDE_PENDING = "first-run-guide-pending";
@@ -220,6 +221,10 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length > 0 && "version".equalsIgnoreCase(args[0])) {
+            versions.show(sender);
+            return true;
+        }
         if (args.length > 0 && "reload".equalsIgnoreCase(args[0])) {
             if (sender.hasPermission(RELOAD_PERMISSION)) reloadFiles(sender);
             else message(sender, "서버 관리자만 SpotMusic 설정을 다시 불러올 수 있습니다.", NamedTextColor.RED);
@@ -896,6 +901,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         }
         var options = aiOptions(session.preferences);
         bridge.companionSettings(playerId, sequence, Map.of("mode", personalAiKeys() ? "personal" : "shared",
+            "ivLyricsVersion", versions.addonVersion(),
             "engine", options.engine().id(), "model", options.model(), "hasKey", hasAiKey(player, options.engine()),
             "modelsEngine", session.companionCatalogEngine == null ? "" : session.companionCatalogEngine.id(),
             "models", session.companionModels.stream().limit(200).map(AiModelCatalog.Model::id).toList(), "status", session.companionStatus));
@@ -1694,6 +1700,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     void help(Player player) {
         message(player, "/lyrics — 가사 표시 설정", NamedTextColor.LIGHT_PURPLE);
         message(player, "/lyrics first — SpotMusic 시작 가이드", NamedTextColor.GRAY);
+        message(player, "/lyrics version — 플러그인과 ivLyrics 버전 및 업데이트 확인", NamedTextColor.GRAY);
         if (player.hasPermission(RELOAD_PERMISSION)) message(player, "/lyrics reload — SpotMusic 설정 다시 불러오기", NamedTextColor.GRAY);
         if (player.hasPermission(CONTACT_PERMISSION)) message(player, "/lyrics contact — 서버의 LRCLIB 연락처 설정", NamedTextColor.GRAY);
         message(player, "/lyrics link · /lyrics unlink — 서버 등록 링크 발급 · 현재 연결 해제", NamedTextColor.GRAY);

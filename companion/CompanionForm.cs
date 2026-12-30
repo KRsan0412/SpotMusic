@@ -7,8 +7,13 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Windows.Media.Control;
 
-internal sealed class CompanionForm : Form
+internal sealed partial class CompanionForm : Form
 {
+    partial void AddPlaybackOptions(FlowLayoutPanel panel);
+    partial void FillPlaybackPosition(SpotMusicWindows.MediaSample sample, CancellationToken cancellation, ref Task pending);
+    partial void OnPlaybackSent(SpotMusicWindows.Bridge client, SpotMusicWindows.MediaSample sample, CancellationToken cancellation);
+    partial void OnPlaybackStopped();
+    partial void SetIvLyricsAvailable(bool available);
     private static readonly Color Background = Color.FromArgb(18, 17, 26);
     private static readonly Color Card = Color.FromArgb(33, 31, 46);
     private static readonly Color Field = Color.FromArgb(46, 43, 63);
@@ -78,6 +83,7 @@ internal sealed class CompanionForm : Form
         playbackCard.Controls.Add(song);
         playbackCard.Controls.Add(LabelFor("음악 앱 필터 · 비워 두면 자동 감지", 9, false));
         playbackCard.Controls.Add(source);
+        AddPlaybackOptions(playbackCard);
 
         var aiCard = Section(page, 3, "AI 설정");
         aiCard.Controls.Add(mode);
@@ -268,6 +274,7 @@ internal sealed class CompanionForm : Form
         catch (Exception error) { connection.Text = "서버나 Windows 미디어에 연결하지 못했습니다. (" + error.GetType().Name + ")"; }
         finally
         {
+            OnPlaybackStopped();
             client.Dispose();
             bridge = null;
             personal = null;
@@ -299,6 +306,12 @@ internal sealed class CompanionForm : Form
                 try { sample = await SpotMusicWindows.ReadPlayback(manager, source.Text.Trim()); }
                 catch (Exception) { }
             }
+            if (!sample.Timed)
+            {
+                Task positionUpdate = null;
+                FillPlaybackPosition(sample, cancellation, ref positionUpdate);
+                if (positionUpdate != null) await positionUpdate;
+            }
             song.Text = sample.Title.Length == 0 ? "감지된 음악이 없습니다."
                 : (sample.Artist.Length == 0 ? "" : sample.Artist + " - ") + sample.Title + (sample.Playing ? "" : " · 일시정지");
             var payload = sample.ToPayload();
@@ -309,9 +322,13 @@ internal sealed class CompanionForm : Form
             try
             {
                 var reply = await client.Exchange(payload, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                var settings = Get(reply, "settings") as Dictionary<string, object>;
+                SetIvLyricsAvailable(!disconnecting && !String.IsNullOrWhiteSpace(Get(settings, "ivLyricsVersion") as string));
+                OnPlaybackSent(client, sample, cancellation);
                 if (control != null && controls.Count > 0 && ReferenceEquals(controls.Peek(), control)) controls.Dequeue();
                 keys.Accept(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(reply), payload.ContainsKey("aiReply"), cancellation);
-                ApplySettings(Get(reply, "settings") as Dictionary<string, object>);
+                ApplySettings(settings);
                 lastContact = DateTime.UtcNow;
                 connection.Text = client.Origin.Authority + " · 연결됨";
             }
@@ -340,6 +357,7 @@ internal sealed class CompanionForm : Form
         var client = bridge;
         if (run == null || client == null || disconnecting) return;
         disconnecting = true;
+        OnPlaybackStopped();
         disconnect.Enabled = false;
         if (personal != null)
         {
