@@ -19,13 +19,13 @@ public final class VideoTitlesTest {
     }
 
     public static void main(String[] args) {
-        check("확실한 건, 너는 아름다워💔: 오피셜히게단디즘(Official髭男dism) - Pretender [가사/해석/발음]", "Official髭男dism", "Pretender", "Official HIGE DANdism|Pretender");
-        check("겁많은 목소리는 덮어버려👊: 오피셜히게단디즘 - 화이트 노이즈(White Noise) (도쿄리벤저스 op) [가사/발음/한글 자막/해석]", "Official髭男dism", "화이트 노이즈", "Official髭男dism|ホワイトノイズ");
-        check("[MV] ABM - '좋아하는 틈새' (My Lovely Nook) feat. 오토마치 우나", "ABM", "좋아하는 틈새", "AnythingBecomeMoe|My Lovely Nook");
+        check("확실한 건, 너는 아름다워💔: 오피셜히게단디즘(Official髭男dism) - Pretender [가사/해석/발음]", "오피셜히게단디즘", "Pretender", "Official髭男dism|Pretender");
+        check("겁많은 목소리는 덮어버려👊: 오피셜히게단디즘 - 화이트 노이즈(White Noise) (도쿄리벤저스 op) [가사/발음/한글 자막/해석]", "오피셜히게단디즘", "화이트 노이즈", "오피셜히게단디즘|White Noise");
+        check("[MV] ABM - '좋아하는 틈새' (My Lovely Nook) feat. 오토마치 우나", "ABM", "좋아하는 틈새", "ABM|My Lovely Nook");
         check("[MV] BESTie(베스티) \\_ Love Options(연애의 조건)", "BESTie", "Love Options", "베스티|연애의 조건");
-        check("エゴロック(long ver.) / すりぃ feat.鏡音レン", "すりぃ", "エゴロック(long ver.)", "Three|Ego Rock");
+        check("エゴロック(long ver.) / すりぃ feat.鏡音レン", "すりぃ", "エゴロック(long ver.)", "すりぃ|エゴロック");
         check("熱異常 / いよわ feat.足立レイ（Heat abnormal / Iyowa feat.Adachi Rei）", "いよわ", "熱異常", "Iyowa|Heat abnormal");
-        check("【imase】NIGHT DANCER（MV）", "imase", "NIGHT DANCER", "이마세|NIGHT DANCER");
-        check("rusino - 루프 더 룸 feat. 하츠네 미쿠 / \"Looping the Rooms\" ft. Hatsune Miku", "rusino", "루프 더 룸", "ルシノ|ループザルーム");
+        check("【imase】NIGHT DANCER（MV）", "imase", "NIGHT DANCER", "imase|NIGHT DANCER");
+        check("rusino - 루프 더 룸 feat. 하츠네 미쿠 / \"Looping the Rooms\" ft. Hatsune Miku", "rusino", "루프 더 룸", "rusino|Looping the Rooms");
     }
 }

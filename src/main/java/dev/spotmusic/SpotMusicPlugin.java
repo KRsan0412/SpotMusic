@@ -157,8 +157,6 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         preferencesFile = dataDirectory.resolve("preferences.yml");
         boolean firstInstall = Files.notExists(settingsFile) && Files.notExists(preferencesFile);
         saveDefaultConfig();
-        if (Files.notExists(dataDirectory.resolve("video-aliases.txt"))) saveResource("video-aliases.txt", false);
-        VideoTitles.reload(dataDirectory.resolve("video-aliases.txt"));
         try {
             Files.createDirectories(localDirectory);
             settings = readYaml(settingsFile);
@@ -330,7 +328,6 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         aiKeys = loadedKeys;
         aiRevision++;
         if (bridge != null) bridge.cancelLocalAi();
-        VideoTitles.reload(getDataFolder().toPath().resolve("video-aliases.txt"));
         library.resetLookups();
         refreshLibraryContact();
         for (var entry : sessions.entrySet()) {
@@ -445,6 +442,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         String redEmail = settings.getString("lyric-providers.lrc-red.email", "").strip();
         if (redWebsite.isEmpty()) redWebsite = manual.startsWith("https://") ? manual : serverWebsite;
         if (redEmail.isEmpty() && manual.contains("@") && !manual.contains(":")) redEmail = manual;
+        library.translateVideos = settings.getBoolean("lyric-providers.translate-video-search", true);
         library.setRedContact(redWebsite, redEmail);
         if (library.setContact(contact)) {
             for (Session session : sessions.values()) {

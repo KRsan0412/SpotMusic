@@ -95,7 +95,7 @@ playback-bridge:
 ## 수동으로 가사 불러오기
 
 - 유튜브 등에서 도우미가 영상 제목을 받으면 따옴표 안의 곡명, `가수 - 제목`, `제목 / 가수`와 괄호 안의 다른 언어 표기를 검색 후보로 사용합니다. 공식 영상 표시와 피처링 표기를 정리하고 가사 제공자 우선순위에 따라 검색합니다. `【가수】제목`, `가수 _ 제목` 형식도 지원합니다. 영상에 별도 인트로가 있으면 곡별 오프셋으로 맞춰 주세요.
-- `plugins/SpotMusic/video-aliases.txt`에 `가수|다른 이름` 또는 `가수 : 원제|영어 제목|일본어 제목` 형태로 표기를 추가한 뒤 `/lyrics reload`를 실행하세요. 영상 속 표기와 등록된 별칭을 조합해 제공자별로 최대 6개 후보를 시도하고, 일치하는 싱크가 없으면 원본 정보로도 검색합니다. 별도 번역 API는 호출하지 않습니다.
+- 영상에 적힌 가수명과 곡명으로 싱크를 찾지 못하면 [MyMemory](https://mymemory.translated.net/doc/usagelimits.php)에 해당 이름과 제목을 보내 영어·일본어 번역을 요청합니다. 제공자마다 원문과 번역을 섞은 후보를 최대 6개 더 검색합니다. 번역은 공식 발매명과 다를 수 있습니다. 별도 키가 필요 없으며 번역 서비스에 장애가 있거나 한도를 소진해도 원문 검색은 계속됩니다. 외부 번역을 끄려면 `config.yml`의 `lyric-providers.translate-video-search`를 `false`로 바꾸고 `/lyrics reload`를 실행하세요.
 - `/lyrics find 제목`만으로 싱크 가사를 검색합니다. 동명곡이나 여러 버전을 구분하려면 `/lyrics find 제목 | 가수 | 앨범 | 곡 길이(초)`를 사용하세요. Windows 자동 싱크 중에 `/lyrics find` 또는 `/lyrics local`로 가사를 지정하면 연결을 유지하고 현재 재생 위치에 바로 맞춥니다. 이후 일시정지와 재생 위치 이동도 Windows를 따릅니다.
 - `.lrc` 또는 `.lyricsfile.yaml` 파일을 `plugins/SpotMusic/lyrics/`에 넣고 `/lyrics local 파일ID`로 불러옵니다. 예를 들어 `night-walk.lrc`의 파일 ID는 `night-walk`입니다. LRC의 `[ar:가수]`, `[ti:제목]`이나 Lyricsfile의 메타데이터에서 곡명을 읽습니다. [Lyricsfile 형식](https://lrclib.net/lyricsfile)
 - 곡을 불러온 뒤 외부 플레이어에서 곡을 시작하면서 `/lyrics start`를 실행합니다. 이미 재생 중이면 `/lyrics start 42.5`처럼 현재 위치를 초 단위로 입력합니다. `/lyrics pause`, `/lyrics seek 42.5`, `/lyrics stop`도 사용할 수 있습니다.

@@ -3,11 +3,6 @@ package dev.spotmusic;
 import java.text.Normalizer;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.HashMap;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.regex.Pattern;
 import dev.spotmusic.LyricsLibrary.Query;
 
@@ -22,27 +17,6 @@ final class VideoTitles {
     private static final Pattern WRAPPED = Pattern.compile("^【([^】]+)】\\s*(.+)$");
     private static final Pattern TRAILER = Pattern.compile("(?iu)\\s*(?:\\[(?:가사|해석|발음|한글 자막|lyrics)[^\\]]*\\]|\\([^()]*\\s(?:op|ed|ost)\\s*\\d*\\))$");
     private static final Pattern LONG = Pattern.compile("(?iu)\\s*\\(long\\s+ver\\.?\\)$");
-    private static volatile Map<String,List<String>> names = aliases(null);
-
-    static void reload(Path file) { names = aliases(file); }
-
-    private static Map<String,List<String>> aliases(Path file) {
-        var result = new HashMap<String,List<String>>();
-        try (var in = file == null ? VideoTitles.class.getResourceAsStream("/video-aliases.txt") : Files.newInputStream(file)) {
-            if (in == null) return Map.of();
-            for (String line : new String(in.readNBytes(256000), java.nio.charset.StandardCharsets.UTF_8).split("\\R")) {
-                if (line.isBlank() || line.strip().startsWith("#")) continue;
-                String[] fields = line.split("\\s+:\\s+",2);
-                String prefix = fields.length == 1 ? "" : key(fields[0]) + ":";
-                var variants = java.util.Arrays.stream(fields[fields.length-1].split("\\|")).map(String::strip)
-                    .filter(v -> !key(v).isBlank() && v.length()<=100).distinct().limit(6).toList();
-                for (String v : variants) result.put(prefix+key(v), variants);
-            }
-        } catch (IOException e) { return file == null ? Map.of() : aliases(null); }
-        return Map.copyOf(result);
-    }
-
-    private static String key(String value) { return LyricsLibrary.comparisonKey(value); }
     private static final Pattern PREFIX = Pattern.compile("(?iu)^\\s*\\[(?:official(?: mv| music video)?|m/?v|mv|가사|lyrics?)\\]\\s*");
 
     static List<Query> candidates(Query raw) {
@@ -112,8 +86,7 @@ final class VideoTitles {
             artist = pair.group(1).strip();
             artists.add(pair.group(2).strip());
         }
-        var known = names.getOrDefault(key(artist), List.of(artist));
-        artists.addFirst(known.getFirst());
+        artists.addFirst(artist);
         var titles = new LinkedHashSet<String>();
         var alias = ALIAS.matcher(title);
         if (LONG.matcher(title).find()) {
@@ -123,12 +96,7 @@ final class VideoTitles {
             titles.add(unquote(alias.group(1)));
             titles.add(unquote(alias.group(2)));
         } else titles.add(unquote(title));
-        String prefix = key(known.getFirst()) + ":";
-        var translated = names.get(prefix + key(titles.getLast()));
-        if (translated == null) translated = names.get(prefix + key(titles.getFirst()));
-        if (translated != null) titles.addAll(translated);
         if (alias.matches() && !title.contains("'") && !title.contains("\"")) titles.add(title);
-        artists.addAll(known);
         for (String performer : artists) {
             int i = 0;
             for (String song : titles) {
