@@ -17,9 +17,16 @@ final class VideoTranslation {
     private final Map<Term, Cached> cache = new LinkedHashMap<>();
     private final URI endpoint;
     private final HttpClient client;
-    private long retryAt;
+    private final TranslationFallback fallback;
+    private volatile long retryAt;
 
     VideoTranslation(HttpClient client, URI endpoint) {
+        this(client, endpoint, endpoint.getHost().equals("api.mymemory.translated.net")
+            ? new TranslationFallback(client) : new TranslationFallback(client, null, endpoint, endpoint, "", "", ""));
+    }
+
+    VideoTranslation(HttpClient client, URI endpoint, TranslationFallback fallback) {
+        this.fallback = fallback;
         this.client = client;
         this.endpoint = endpoint;
     }
@@ -38,6 +45,8 @@ final class VideoTranslation {
         if (source.isEmpty() || source.equals(term.target) || term.text.length() > 120
                 || term.text.matches("(?is).*(?:https?://|@|\\p{Cntrl}).*"))
             return CompletableFuture.completedFuture("");
+        if (retryAt != 0 && System.nanoTime() < retryAt)
+            return fallback.translate(term.text, source, term.target);
         var uri = URI.create(endpoint + "?langpair=" + source + "%7C" + term.target + "&q="
             + URLEncoder.encode(term.text, StandardCharsets.UTF_8));
         var req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(4))
@@ -48,7 +57,7 @@ final class VideoTranslation {
                 if (res.statusCode() == 429) return null;
                 try {
                     if (res.statusCode() == 200 && new JSONParser().parse(res.body()) instanceof Map<?,?> json) {
-                        if ("429".equals(String.valueOf(json.get("responseStatus")))) return null;
+                        if ("429".equals(String.valueOf(json.get("responseStatus"))) || Boolean.TRUE.equals(json.get("quotaFinished"))) return null;
                         if ("200".equals(String.valueOf(json.get("responseStatus")))
                                 && json.get("responseData") instanceof Map<?,?> data
                                 && data.get("translatedText") instanceof String text
@@ -57,11 +66,16 @@ final class VideoTranslation {
                     }
                 } catch (org.json.simple.parser.ParseException ignored) {}
                 return "";
-            }).exceptionally(e -> "");
+            }).exceptionally(e -> "").thenCompose(value -> {
+                if (value == null) retryAt = System.nanoTime() + Duration.ofMinutes(15).toNanos();
+                if (value == null || LyricsLibrary.comparisonKey(value).isEmpty())
+                    return fallback.translate(term.text, source, term.target);
+                return CompletableFuture.completedFuture(value);
+            });
     }
 
     List<Query> expand(List<Query> input) throws InterruptedException {
-        if (input.isEmpty() || !input.getFirst().video() || System.nanoTime() < retryAt) return List.of();
+        if (input.isEmpty() || !input.getFirst().video()) return List.of();
         Query first = input.getFirst();
         var titles = new LinkedHashSet<String>();
         var artists = new LinkedHashSet<String>();
@@ -85,10 +99,6 @@ final class VideoTranslation {
             String value;
             try { value = entry.getValue().get(); }
             catch (ExecutionException ignored) { continue; }
-            if (value == null) {
-                retryAt = System.nanoTime() + Duration.ofMinutes(15).toNanos();
-                continue;
-            }
             if (LyricsLibrary.comparisonKey(value).isEmpty()) continue;
             var term = entry.getKey();
             cache.put(term, new Cached(value, System.nanoTime() + Duration.ofHours(12).toNanos()));

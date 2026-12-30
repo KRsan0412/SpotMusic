@@ -7,6 +7,11 @@ lrclib:
 lyric-providers:
   # 영상 검색 실패 시 MyMemory로 곡명과 가수명을 보내 영어·일본어로 추가 검색합니다.
   translate-video-search: true
+  # MyMemory 실패 시 Google 웹 번역(키 불필요, 실험적)을 사용합니다.
+  # Google 키를 설정하면 공식 Cloud API로 대체합니다. Google 실패 시 Azure 키가 있으면 Microsoft로 전환합니다.
+  # SPOTMUSIC_GOOGLE_TRANSLATE_KEY, SPOTMUSIC_AZURE_TRANSLATOR_KEY
+  # Azure 지역 리소스는 SPOTMUSIC_AZURE_TRANSLATOR_REGION도 설정하세요.
+  # 환경 변수 변경 후 서버를 재시작하세요. 유료 사용량이 발생할 수 있습니다.
   lrc-red:
     # lrc.red 요청에 사용할 HTTPS 사이트와 이메일입니다. 비워 두면 서버 웹사이트와 lrclib.contact를 확인합니다.
     website: ''

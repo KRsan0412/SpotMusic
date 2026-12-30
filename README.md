@@ -95,7 +95,11 @@ playback-bridge:
 ## 수동으로 가사 불러오기
 
 - 유튜브 등에서 도우미가 영상 제목을 받으면 따옴표 안의 곡명, `가수 - 제목`, `제목 / 가수`와 괄호 안의 다른 언어 표기를 검색 후보로 사용합니다. 공식 영상 표시와 피처링 표기를 정리하고 가사 제공자 우선순위에 따라 검색합니다. `【가수】제목`, `가수 _ 제목` 형식도 지원합니다. 영상에 별도 인트로가 있으면 곡별 오프셋으로 맞춰 주세요.
-- 영상에 적힌 가수명과 곡명으로 싱크를 찾지 못하면 [MyMemory](https://mymemory.translated.net/doc/usagelimits.php)에 해당 이름과 제목을 보내 영어·일본어 번역을 요청합니다. 제공자마다 원문과 번역을 섞은 후보를 최대 6개 더 검색합니다. 번역은 공식 발매명과 다를 수 있습니다. 별도 키가 필요 없으며 번역 서비스에 장애가 있거나 한도를 소진해도 원문 검색은 계속됩니다. 외부 번역을 끄려면 `config.yml`의 `lyric-providers.translate-video-search`를 `false`로 바꾸고 `/lyrics reload`를 실행하세요.
+- 영상에 적힌 가수명과 곡명으로 싱크를 찾지 못하면 [MyMemory](https://mymemory.translated.net/doc/usagelimits.php)에 해당 이름과 제목을 보내 영어·일본어 번역을 요청합니다. 제공자마다 원문과 번역을 섞은 후보를 최대 6개 더 검색합니다. 번역은 공식 발매명과 다를 수 있습니다. MyMemory는 별도 키가 필요 없으며 번역 서비스에 장애가 있거나 한도를 소진해도 원문 검색은 계속됩니다. 외부 번역을 끄려면 `config.yml`의 `lyric-providers.translate-video-search`를 `false`로 바꾸고 `/lyrics reload`를 실행하세요.
+- MyMemory가 한도 초과, 오류, 시간 초과로 번역을 반환하지 못하면 해당 항목만 Google → Microsoft 순으로 다시 시도합니다. 기본 보조 수단은 [ivLyrics의 Google 번역 방식](https://github.com/ivLis-Studio/ivLyrics/blob/main/src/providers/ai/Addon_AI_GoogleTranslate.js)을 참고한 키 없는 Google 웹 번역입니다. 비공식 웹 호출이므로 제한되거나 동작이 변경될 수 있습니다. 아래 공식 API는 선택 사항이며 사용량에 따라 요금이 발생할 수 있습니다.
+  - [Google Cloud Translation Basic v2](https://docs.cloud.google.com/translate/docs/authentication)로 Google 웹 번역을 대체하려면 서버 환경 변수 `SPOTMUSIC_GOOGLE_TRANSLATE_KEY`를 설정하세요.
+  - [Microsoft Azure Translator](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/how-to/use-rest-api)는 Google 번역도 실패하고 `SPOTMUSIC_AZURE_TRANSLATOR_KEY`가 설정된 경우에만 사용합니다. 지역 리소스라면 `SPOTMUSIC_AZURE_TRANSLATOR_REGION`에 해당 지역 코드를 지정하세요.
+  - 서버 실행 계정에 환경 변수를 설정한 뒤 서버 프로세스를 재시작하세요. 플레이어의 AI 번역 키는 사용하지 않습니다.
 - `/lyrics find 제목`만으로 싱크 가사를 검색합니다. 동명곡이나 여러 버전을 구분하려면 `/lyrics find 제목 | 가수 | 앨범 | 곡 길이(초)`를 사용하세요. Windows 자동 싱크 중에 `/lyrics find` 또는 `/lyrics local`로 가사를 지정하면 연결을 유지하고 현재 재생 위치에 바로 맞춥니다. 이후 일시정지와 재생 위치 이동도 Windows를 따릅니다.
 - `.lrc` 또는 `.lyricsfile.yaml` 파일을 `plugins/SpotMusic/lyrics/`에 넣고 `/lyrics local 파일ID`로 불러옵니다. 예를 들어 `night-walk.lrc`의 파일 ID는 `night-walk`입니다. LRC의 `[ar:가수]`, `[ti:제목]`이나 Lyricsfile의 메타데이터에서 곡명을 읽습니다. [Lyricsfile 형식](https://lrclib.net/lyricsfile)
 - 곡을 불러온 뒤 외부 플레이어에서 곡을 시작하면서 `/lyrics start`를 실행합니다. 이미 재생 중이면 `/lyrics start 42.5`처럼 현재 위치를 초 단위로 입력합니다. `/lyrics pause`, `/lyrics seek 42.5`, `/lyrics stop`도 사용할 수 있습니다.
