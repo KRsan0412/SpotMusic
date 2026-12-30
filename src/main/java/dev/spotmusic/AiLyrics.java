@@ -154,13 +154,18 @@ final class AiLyrics implements AutoCloseable {
 
     static String localResult(Map<?, ?> reply) throws Failure {
         if (reply.get("status") instanceof Number status && status.intValue() >= 400 && status.intValue() <= 599) {
-            throw responseFailure(status.intValue(), "", 0);
+            long delay = reply.get("retryAfterMs") instanceof Number n ? Math.clamp(n.longValue(), 0L, 3_600_000L) : 0;
+            throw responseFailure(status.intValue(), "", delay);
         }
         if (reply.get("result") instanceof String result && !result.isBlank()) return result;
         throw switch (LyricsTrack.string(reply.get("error"))) {
             case "key" -> new Failure("Windows 도우미에서 해당 제공자의 개인 키를 설정하세요.", false);
             case "limit" -> new Failure("Windows 도우미의 개인 AI 요청 제한에 도달했습니다.", true, 429, 60_000);
             case "transport" -> new Failure("Windows 도우미에서 AI 제공자에 연결하지 못했습니다.", true);
+            case "timeout" -> new Failure("도우미에서 AI 응답 대기 시간이 초과됐습니다.", true, 408, 0);
+            case "dns" -> new Failure("도우미에서 AI 서버 주소를 찾지 못했습니다. DNS 설정을 확인하세요.", true);
+            case "tls" -> new Failure("도우미에서 AI 서버와 TLS 연결에 실패했습니다. PC 시간과 인증서를 확인하세요.", false);
+            case "cancelled" -> new Failure("도우미 연결이 종료되어 AI 요청을 취소했습니다.", false);
             default -> new Failure("Windows 도우미가 사용할 수 있는 AI 응답을 반환하지 않았습니다.", false);
         };
     }
@@ -197,7 +202,7 @@ final class AiLyrics implements AutoCloseable {
         }
     }
 
-    private static Map<String, Object> payload(Batch batch, boolean generate) {
+    private static Map<String, Object> payload(Batch batch, boolean generate, String model) {
         Options options = batch.options();
         String instructions = PROMPT + "\nSong language hint: " + (options.source() == LyricLanguage.AUTO
             ? "detect from the supplied text" : options.source().tag) + ". Target language: " + options.target().tag
@@ -209,9 +214,15 @@ final class AiLyrics implements AutoCloseable {
                 "text", Map.of("format", Map.of("type", "json_schema", "name", "lyric_captions", "strict", true, "schema", SCHEMA)));
         }
         if (generate) {
+            var config = new LinkedHashMap<String, Object>();
+            config.put("responseMimeType", "application/json");
+            config.put("maxOutputTokens", 8000);
+            if (model.startsWith("gemini-3") || model.startsWith("gemini-4"))
+                config.put("thinkingConfig", Map.of("thinkingLevel", "low"));
+            else if (model.startsWith("gemini-2.5-flash")) config.put("thinkingConfig", Map.of("thinkingBudget", 0));
             return Map.of("systemInstruction", Map.of("parts", List.of(Map.of("text", instructions))),
                 "contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", input)))),
-                "generationConfig", Map.of("responseMimeType", "application/json", "maxOutputTokens", 8000));
+                "generationConfig", config);
         }
         var generation = new LinkedHashMap<String, Object>();
         generation.put("max_output_tokens", 8000);
@@ -293,14 +304,14 @@ final class AiLyrics implements AutoCloseable {
     private Result send(Batch batch, String key, String model, URI endpoint, boolean generate) throws Exception {
         Options options = batch.options();
         boolean openai = options.engine() == Engine.OPENAI;
-        var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(55)).header("Content-Type", "application/json")
+        var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(75)).header("Content-Type", "application/json")
             .header(openai ? "Authorization" : "x-goog-api-key", openai ? "Bearer " + key : key)
-            .POST(HttpRequest.BodyPublishers.ofString(JSONValue.toJSONString(payload(batch, generate)))).build();
+            .POST(HttpRequest.BodyPublishers.ofString(JSONValue.toJSONString(payload(batch, generate, model)))).build();
         HttpResponse<String> response;
         try {
             response = http.send(request, HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), 256_000));
         } catch (HttpTimeoutException timeout) {
-            throw new Failure("AI 제공자의 응답 시간이 초과됐습니다.", true);
+            throw new Failure("AI 제공자의 응답 시간이 초과됐습니다.", true, 408, 0);
         } catch (IOException connection) {
             throw new Failure("AI 제공자에 연결하지 못했습니다.", true);
         }
@@ -352,6 +363,7 @@ final class AiLyrics implements AutoCloseable {
             case 401, 403 -> "API 키 또는 모델 사용 권한을 확인하세요.";
             case 402 -> "AI 계정의 결제 상태나 남은 크레딧을 확인하세요.";
             case 404 -> "설정된 AI 모델을 찾을 수 없습니다.";
+            case 503 -> "AI 제공자가 일시적으로 요청을 처리할 수 없습니다.";
             case 429 -> "insufficient_quota".equals(code) ? "AI 계정의 사용 한도나 결제 상태를 확인하세요." : "AI 요청 제한에 걸렸습니다.";
             default -> status >= 500 ? "AI 제공자가 일시적으로 응답하지 않습니다." : "AI 제공자가 요청을 거절했습니다.";
         };

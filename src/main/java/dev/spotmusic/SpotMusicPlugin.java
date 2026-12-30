@@ -52,7 +52,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 public final class SpotMusicPlugin extends JavaPlugin implements Listener {
-    private static final List<String> ACTIONS = List.of("first", "version", "link", "android", "pair", "unlink", "revoke", "find", "local", "demo", "start", "pause", "seek", "stop", "help", "contact", "reload");
+    private static final List<String> ACTIONS = List.of("first", "version", "link", "unlink", "revoke", "find", "local", "demo", "start", "pause", "seek", "stop", "help", "contact", "reload");
     private final VersionCheck versions = new VersionCheck(this);
     private static final String GUIDE_PERMISSION = "spotmusic.setup";
     private static final String RELOAD_PERMISSION = "spotmusic.reload";
@@ -89,7 +89,6 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         Automatic automatic;
         long request;
         long linkRequest;
-        long lastMobilePair;
         LyricsTrack captionTrack;
         AiLyrics.Options captionOptions;
         long captionRevision;
@@ -111,6 +110,9 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         AiLyrics.Engine companionCatalogEngine;
         List<AiModelCatalog.Model> companionModels = List.of();
         String companionStatus = "";
+        String busyGeminiModel = "";
+        long geminiFallbackUntil;
+        long geminiRetryAt;
         final Set<String> captionNotices = new HashSet<>();
         final Map<String, AiLyrics.Caption> captions = new HashMap<>();
 
@@ -255,8 +257,6 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "link" -> link(player);
-            case "android" -> androidLink(player);
-            case "pair" -> claimMobilePair(player, session, args);
             case "unlink" -> unlink(player, session);
             case "revoke" -> revokeCompanions(player, session);
             case "find" -> find(player, session, String.join(" ", Arrays.copyOfRange(args, 1, args.length)));
@@ -673,11 +673,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     }
 
     void link(Player player) {
-        resolveLink(player, false);
-    }
-
-    void androidLink(Player player) {
-        resolveLink(player, true);
+        resolveLink(player);
     }
 
     void linkFromMenu(Player player, LyricsMenu menu) {
@@ -688,13 +684,13 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         });
     }
 
-    private void resolveLink(Player player, boolean androidShare) {
+    private void resolveLink(Player player) {
         if (bridge == null) {
             message(player, "이 서버에서 도우미 자동 싱크를 사용할 수 없습니다.", NamedTextColor.YELLOW);
             return;
         }
         if (funnel == null) {
-            sendLink(player, null, androidShare);
+            sendInvitation(player, null);
             return;
         }
         UUID id = player.getUniqueId();
@@ -706,7 +702,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
                 if (online == null || sessions.get(id) != session || session.linkRequest != request) return;
                 if (error == null) {
                     bridge.useDiscoveredUrl(address);
-                    sendLink(online, address, androidShare);
+                    sendInvitation(online, address);
                 }
                 else {
                     Throwable cause = lookupCause(error);
@@ -714,44 +710,6 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
                     message(online, detail + " 서버 관리자에게 문의하세요.", NamedTextColor.YELLOW);
                 }
             }));
-    }
-
-    private void sendLink(Player player, URI address, boolean androidShare) {
-        if (!androidShare) {
-            sendInvitation(player, address);
-            return;
-        }
-        URI link = bridge.androidShareLink(address);
-        if (link == null) {
-            message(player, "Android 공유 링크를 발급하려면 /lyrics first에서 HTTPS 설정을 확인하세요.", NamedTextColor.YELLOW);
-            return;
-        }
-        String url = link.toASCIIString();
-        String origin = link.resolve("/").toASCIIString().replaceFirst("/$", "");
-        message(player, "Android 도우미의 서버 주소 칸에 아래 주소를 입력하세요.", NamedTextColor.GRAY);
-        message(player, origin, NamedTextColor.AQUA);
-        message(player, "도우미에서 숫자 코드 받기를 누른 뒤, Minecraft에서 /lyrics pair 숫자8자리를 입력하세요.", NamedTextColor.GRAY);
-        player.sendMessage(Component.text("[Android 공유 링크 복사]", NamedTextColor.LIGHT_PURPLE)
-            .clickEvent(ClickEvent.copyToClipboard(url))
-            .append(Component.text("  [브라우저에서 열기]", NamedTextColor.AQUA).clickEvent(ClickEvent.openUrl(url))));
-    }
-
-    private void claimMobilePair(Player player, Session session, String[] args) {
-        if (args.length != 2 || !args[1].matches("[0-9]{8}")) {
-            message(player, "Android 도우미에서 받은 숫자 8자리를 /lyrics pair 뒤에 입력하세요.", NamedTextColor.YELLOW);
-            return;
-        }
-        long now = System.nanoTime();
-        if (session.lastMobilePair != 0 && now - session.lastMobilePair < Duration.ofSeconds(3).toNanos()) {
-            message(player, "잠시 후 다시 시도하세요.", NamedTextColor.YELLOW);
-            return;
-        }
-        session.lastMobilePair = now;
-        if (bridge == null || !bridge.claimMobilePair(player.getUniqueId(), args[1])) {
-            message(player, "연결 코드를 확인할 수 없습니다. Android 도우미에서 새 코드를 발급하세요.", NamedTextColor.YELLOW);
-            return;
-        }
-        message(player, "연결 코드를 확인했습니다. Android 도우미가 자동으로 연결됩니다.", NamedTextColor.GREEN);
     }
 
     private void sendInvitation(Player player, URI address) {
@@ -951,7 +909,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         automatic.pendingLookup = true;
         long generation = ++automatic.lookupGeneration;
         logLookup("automatic", query, sampleDescription(automatic.sample));
-        library.find(query, session.preferences.providers, false).whenComplete((track, error) -> {
+        library.findAutomatic(query, session.preferences.providers).whenComplete((track, error) -> {
             logOutcome("automatic", query, track, error);
             onServer(() -> {
                 Player player = Bukkit.getPlayer(id);
@@ -1400,6 +1358,10 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         if (!AiModelCatalog.validId(engine, model)) model = engine.model;
         String fallback = engine == AiLyrics.Engine.GEMINI ? settings.getString("ai.gemini-fallback-model", "gemini-3.8-flash").strip() : "";
         if (!AiModelCatalog.validId(AiLyrics.Engine.GEMINI, fallback)) fallback = "";
+        if (engine == AiLyrics.Engine.GEMINI && choice != null && fallback.equals(model)) {
+            String primary = settings.getString("ai.gemini-model", engine.model).strip();
+            if (AiModelCatalog.supportsText(engine, primary)) fallback = primary;
+        }
         return new AiLyrics.Options(engine, model, fallback, engine == AiLyrics.Engine.GEMINI && choice != null && choice.generateContent(),
             preferences.sourceLanguage, preferences.targetLanguage,
             preferences.pronunciation, preferences.translation);
@@ -1501,6 +1463,8 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         }
         CaptionWork work = session.captionWork;
         if (work.batches.isEmpty() || work.retry != null && now - work.retry.readyAt() < 0) return;
+        if (personalAiKeys() && options.engine() == AiLyrics.Engine.GEMINI && session.geminiRetryAt != 0
+                && session.geminiRetryAt - now > 0 && options.model().equals(session.busyGeminiModel)) return;
         if (!hasAiKey(player, options.engine())) {
             if (!session.keyNotice) message(player, options.task() + " 실패 · " + aiKeyHint(options.engine()), NamedTextColor.YELLOW);
             session.keyNotice = true;
@@ -1521,7 +1485,9 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         }
         CaptionRetry previousRetry = work.retry;
         boolean local = personalAiKeys();
-        var requestedOptions = local && previousRetry != null && previousRetry.fallback() ? options.localFallback() : options;
+        boolean preferFallback = previousRetry != null ? previousRetry.fallback()
+            : options.model().equals(session.busyGeminiModel) && session.geminiFallbackUntil - System.nanoTime() > 0;
+        var requestedOptions = local && preferFallback ? options.localFallback() : options;
         var rows = work.batches.getFirst();
         session.captionPending = true;
         var request = local ? AiLyrics.localRequest(bridge, id, requestedOptions, rows)
@@ -1544,24 +1510,44 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             Throwable cause = lookupCause(error);
             String detail = cause instanceof AiLyrics.Failure ? cause.getMessage() : "번역 응답을 처리하지 못했습니다.";
             AiLyrics.Failure failure = cause instanceof AiLyrics.Failure issue ? issue : null;
+            if (cause instanceof java.util.concurrent.TimeoutException) {
+                detail = "도우미의 번역 응답 대기 시간이 초과됐습니다.";
+                failure = new AiLyrics.Failure(detail, true, 408, 0);
+            }
             int attempts = previousRetry == null ? 0 : previousRetry.attempts();
             boolean rejectedFallback = local && requestedOptions != options && failure != null
                 && (failure.status == 400 || failure.status == 404);
-            int limit = failure != null && (failure.status == 503 || rejectedFallback) ? 3 : 1;
+            boolean busy = failure != null && (failure.status == 503 || failure.status == 502 || failure.status == 504 || failure.status == 408);
+            int limit = busy || rejectedFallback ? 2 : 1;
             boolean retry = failure != null && (failure.retryable || rejectedFallback) && attempts < limit;
+            long delay = 0;
+            boolean fallback = local && busy && options.localFallback() != options;
+            if (local && options.engine() == AiLyrics.Engine.GEMINI && failure != null) {
+                session.busyGeminiModel = options.model();
+                session.geminiRetryAt = System.nanoTime() + Duration.ofMillis(failure.delayMs).toNanos();
+                if (rejectedFallback) session.geminiFallbackUntil = 0;
+                else if (fallback && requestedOptions == options)
+                    session.geminiFallbackUntil = session.geminiRetryAt + Duration.ofMinutes(2).toNanos();
+            }
             if (retry) {
-                long backoff = 7_000L << attempts;
-                long delay = Math.max(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(600), failure.delayMs);
-                boolean fallback = local && failure.status == 503 && requestedOptions == options
-                    && (previousRetry == null || !previousRetry.fallback());
+                long backoff = attempts == 0 && fallback ? 2_000 : 7_000L << attempts;
+                delay = Math.max(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(600), failure.delayMs);
+                // Only reduce a large batch after a real timeout. HTTP 503 alone must not multiply requests.
+                if (failure.status == 408 && rows.size() > 24 && attempts == 0) {
+                    work.batches.removeFirst();
+                    work.batches.addFirst(rows.subList(rows.size()/2, rows.size()));
+                    work.batches.addFirst(rows.subList(0, rows.size()/2));
+                }
                 work.retry = new CaptionRetry(attempts + 1, System.nanoTime() + Duration.ofMillis(delay).toNanos(), fallback);
             } else {
                 work.retry = null;
                 work.batches.clear();
             }
+            String next = retry ? " " + ((delay + 999) / 1000) + "초 후 "
+                + (fallback ? options.fallbackModel() + " 모델로 " : "") + "다시 시도합니다." : "";
             getLogger().log(retry ? Level.INFO : Level.WARNING,
-                options.engine().label + " lyric translation (" + requestedOptions.model() + "): " + detail);
-            aiNotice(player, session, options.task() + " 실패 · " + detail + (retry ? " 잠시 후 다시 시도합니다." : ""), NamedTextColor.YELLOW);
+                options.engine().label + " lyric translation (" + requestedOptions.model() + ", " + rows.size() + " rows): " + detail + next);
+            aiNotice(player, session, options.task() + (retry ? " 대기 · " : " 실패 · ") + detail + next, NamedTextColor.YELLOW);
         }));
     }
     private void acceptAiResult(Player player, Session session, AiLyrics.Options options, AiLyrics.Result result) {

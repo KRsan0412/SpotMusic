@@ -15,7 +15,7 @@ Paper 26.4.1용 가사 표시 플러그인입니다. 현재 곡명은 닉네임 
 
 처음 설치한 서버에서는 권한이 있는 관리자에게 **[SpotMusic 시작 가이드]**를 한 번 안내합니다. 채팅에서 클릭하거나 `/lyrics first`를 입력하면 Tailscale 다운로드 링크, 서버용 명령 및 설정 복사 버튼, Windows 도우미 연결 순서가 표시됩니다. 기존 서버에서도 `/lyrics first`로 가이드를 열 수 있습니다. 콘솔 명령은 `lyrics first`입니다.
 
-게임이나 서버 콘솔에서 `/lyrics version`으로 SpotMusic과 [ivLyrics 애드온](https://github.com/KRsan0412/SpotMusic-ivLyricsAddon)의 설치 버전과 GitHub 최신 정식 릴리즈를 확인합니다. 새 버전 안내를 클릭하면 다운로드 페이지가 열립니다. 조회 결과는 10분간 재사용합니다. Windows 도우미는 연결한 서버에서 애드온이 활성화된 경우에만 ivLyrics 공유와 오프셋 설정을 표시합니다.
+게임이나 서버 콘솔에서 `/lyrics version`으로 SpotMusic과 ivLyrics 애드온의 설치 버전과 업데이트 여부를 확인합니다. 서버 콘솔에서는 앞의 `/`를 빼고 입력하세요. 애드온은 [공개된 최신 버전 번호](ivlyrics-version.json)로 비교하며 다운로드에는 비공개 저장소 접근 권한이 필요합니다. 조회 결과는 10분간 재사용합니다. Windows 도우미는 연결한 서버에서 애드온이 활성화된 경우에만 ivLyrics 공유와 오프셋 설정을 표시합니다.
 
 관리자는 `/lyrics reload`로 `config.yml`, `preferences.yml`, `ai-keys.yml`을 다시 읽어 적용할 수 있습니다. 콘솔에서는 `lyrics reload`를 입력합니다. 브리지 포트를 바꾸거나 브리지를 끄면 기존 Windows 연결이 종료됩니다. 로컬 가사 파일을 수정했다면 다음 `/lyrics local`에서 새 내용을 읽습니다.
 
@@ -94,6 +94,7 @@ playback-bridge:
 
 ## 수동으로 가사 불러오기
 
+- 유튜브 등에서 도우미가 영상 제목을 받으면 따옴표 안의 곡명, `가수 - 제목`, `제목 / 가수`와 괄호 안의 다른 언어 표기를 검색 후보로 사용합니다. 공식 영상 표시와 피처링 표기를 정리하고 가사 제공자 우선순위에 따라 검색합니다. 영상에 별도 인트로가 있으면 곡별 오프셋으로 맞춰 주세요.
 - `/lyrics find 제목`만으로 싱크 가사를 검색합니다. 동명곡이나 여러 버전을 구분하려면 `/lyrics find 제목 | 가수 | 앨범 | 곡 길이(초)`를 사용하세요. Windows 자동 싱크 중에 `/lyrics find` 또는 `/lyrics local`로 가사를 지정하면 연결을 유지하고 현재 재생 위치에 바로 맞춥니다. 이후 일시정지와 재생 위치 이동도 Windows를 따릅니다.
 - `.lrc` 또는 `.lyricsfile.yaml` 파일을 `plugins/SpotMusic/lyrics/`에 넣고 `/lyrics local 파일ID`로 불러옵니다. 예를 들어 `night-walk.lrc`의 파일 ID는 `night-walk`입니다. LRC의 `[ar:가수]`, `[ti:제목]`이나 Lyricsfile의 메타데이터에서 곡명을 읽습니다. [Lyricsfile 형식](https://lrclib.net/lyricsfile)
 - 곡을 불러온 뒤 외부 플레이어에서 곡을 시작하면서 `/lyrics start`를 실행합니다. 이미 재생 중이면 `/lyrics start 42.5`처럼 현재 위치를 초 단위로 입력합니다. `/lyrics pause`, `/lyrics seek 42.5`, `/lyrics stop`도 사용할 수 있습니다.
@@ -127,7 +128,7 @@ playback-bridge:
 
 **가사 원문 언어**는 기본값이 자동 감지이며 직접 지정할 수 있습니다. **번역 도착어**는 한국어가 기본값이고 같은 메뉴에서 바꿀 수 있습니다. 발음은 원래 소리를 한글로 적고 번역은 선택한 도착어로 표시합니다. 성공, 실패, 원문과 도착어가 같아서 생략한 경우는 해당 플레이어의 채팅에만 알려줍니다. **AI 다시 요청**은 현재 곡 전체를 다시 요청합니다. 일반적인 길이의 곡은 발음과 번역을 함께 한 번에 요청합니다. 도우미의 한도를 넘는 긴 가사는 순서대로 나눠 요청하며, 현재 곡의 요청이 진행 중이면 다시 누른 요청은 중복 전송하지 않습니다.
 
-**AI 연결 테스트**는 가사 대신 짧은 테스트 문장으로 현재 API 키와 모델을 확인합니다. 공용 모드에서 Gemini 기본 모델의 Interactions 요청이 HTTP 503을 받으면 서버의 `Retry-After`를 지킨 뒤 Flash 모델의 `generateContent` 경로를 시도합니다. 공용 모드의 대체 모델은 `ai.gemini-fallback-model`에서 바꿀 수 있습니다. 개인 모드의 도우미는 Gemini의 `generateContent` 경로를 사용합니다. [Gemini 오류 안내](https://aistudio.google.com/docs/api-errors)
+**AI 연결 테스트**는 가사 대신 짧은 테스트 문장으로 현재 API 키와 모델을 확인합니다. 공용 모드에서 Gemini 기본 모델의 Interactions 요청이 HTTP 503을 받으면 서버의 `Retry-After`를 지킨 뒤 Flash 모델의 `generateContent` 경로를 시도합니다. 개인 모드에서도 최신 Windows 도우미가 제공자의 재시도 대기 시간을 서버로 전달합니다. Gemini가 일시적으로 응답하지 않으면 설정된 대체 모델을 시도합니다. 곡 전체를 우선 요청하고, 시간 초과가 난 큰 요청은 나눠서 재시도합니다. 대체 모델은 `ai.gemini-fallback-model`에서 바꿀 수 있습니다. 개인 모드의 도우미는 Gemini의 `generateContent` 경로를 사용합니다. [Gemini 오류 안내](https://aistudio.google.com/docs/api-errors)
 
 번역 도착어가 한국어라면 한글로만 된 구간의 번역 요청을 생략합니다. 한 줄에 한글과 외국어가 섞이면 외국어 부분만 번역하고 한글은 그대로 표시합니다. 한글 발음 표기도 외국어 부분에만 적용됩니다. AI 응답은 원래 타임라인의 각 줄 아래에 표시됩니다. API 계정의 사용량이 발생할 수 있습니다.
 

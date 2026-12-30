@@ -75,7 +75,9 @@ final class VersionCheck {
             sender.sendMessage(Component.text(name + " v" + current + " · GitHub 확인 중…", NamedTextColor.GRAY));
             if (waiting.size() > 1) return;
             plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-                String result = lookup(repo);
+                String result = lookup(this == addon
+                    ? "https://raw.githubusercontent.com/KRsan0412/SpotMusic/main/ivlyrics-version.json"
+                    : "https://api.github.com/repos/" + repo + "/releases/latest");
                 if (!plugin.isEnabled()) return;
                 plugin.getServer().getScheduler().runTask(plugin, () -> {
                     latest = result;
@@ -94,7 +96,7 @@ final class VersionCheck {
             var color = NamedTextColor.YELLOW;
             if (!latest.isEmpty() && current.matches("[0-9]{1,9}\\.[0-9]{1,9}\\.[0-9]{1,9}")) {
                 int order = compare(current, latest);
-                status = order < 0 ? "새 버전 v" + latest + " [다운로드]" :
+                status = order < 0 ? "새 버전 v" + latest + (this == addon ? " [저장소 접근 권한 필요]" : " [다운로드]") :
                     order == 0 ? "최신 버전" : "공개 버전 v" + latest + "보다 높음";
                 color = order < 0 ? NamedTextColor.AQUA : NamedTextColor.GREEN;
             }
@@ -103,8 +105,8 @@ final class VersionCheck {
         }
     }
 
-    private String lookup(String repo) {
-        var request = HttpRequest.newBuilder(URI.create("https://api.github.com/repos/" + repo + "/releases/latest"))
+    static String lookup(String url) {
+        var request = HttpRequest.newBuilder(URI.create(url))
             .timeout(Duration.ofSeconds(8)).header("User-Agent", "SpotMusic-VersionCheck")
             .header("Accept", "application/vnd.github+json").build();
         try (var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build()) {

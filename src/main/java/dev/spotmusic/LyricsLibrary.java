@@ -51,8 +51,10 @@ final class LyricsLibrary implements AutoCloseable {
     private final Map<Search, CompletableFuture<LyricsTrack>> pending = new LinkedHashMap<>();
     private final Map<LyricProvider, Long> requestAllowedAt = new EnumMap<>(LyricProvider.class);
 
-    record Query(String title, String artist, String album, int duration) {}
-    private record Search(Query query, List<LyricProvider> order) {}
+    record Query(String title, String artist, String album, int duration, boolean video) {
+        Query(String title, String artist, String album, int duration) { this(title, artist, album, duration, false); }
+    }
+    private record Search(List<Query> queries, List<LyricProvider> order) {}
     private record RedHit(String isrc, String title, String artist, long duration, int score) {}
     private record Cached(LyricsTrack track, long expiresAt) {}
 
@@ -112,7 +114,17 @@ final class LyricsLibrary implements AutoCloseable {
     }
 
     synchronized CompletableFuture<LyricsTrack> find(Query query, List<LyricProvider> order, boolean retryMiss) {
-        var search = new Search(query, List.copyOf(order));
+        return find(List.of(query), order, retryMiss);
+    }
+
+    CompletableFuture<LyricsTrack> findAutomatic(Query query, List<LyricProvider> order) {
+        var queries = VideoTitles.candidates(query);
+        if (queries.size() > 1) logger.info("Video title search: " + queries.getFirst().artist() + " - " + queries.getFirst().title());
+        return find(queries, order, false);
+    }
+
+    private synchronized CompletableFuture<LyricsTrack> find(List<Query> queries, List<LyricProvider> order, boolean retryMiss) {
+        var search = new Search(queries, List.copyOf(order));
         Cached entry = cache.get(search);
         if (entry != null && entry.expiresAt() - System.nanoTime() > 0 && (entry.track() != null || !retryMiss)) {
             logger.info(() -> "Lyrics cache: " + (entry.track() == null ? "no timed lyrics" : entry.track().provider().label));
@@ -149,13 +161,15 @@ final class LyricsLibrary implements AutoCloseable {
                 continue;
             }
             try {
-                LyricsTrack track = switch (provider) {
-                    case LRCLIB -> fetchLrclib(search.query());
-                    case OPEN_LYRICS -> fetchOpenLyrics(search.query());
-                    case LRC_RED -> fetchRed(search.query());
-                };
-                if (track != null && track.hasLyrics()) return track;
-                answered = true;
+                for (var query : search.queries()) {
+                    LyricsTrack track = switch (provider) {
+                        case LRCLIB -> fetchLrclib(query);
+                        case OPEN_LYRICS -> fetchOpenLyrics(query);
+                        case LRC_RED -> fetchRed(query);
+                    };
+                    if (track != null && track.hasLyrics()) return track;
+                    answered = true;
+                }
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 throw interrupted;
@@ -171,6 +185,10 @@ final class LyricsLibrary implements AutoCloseable {
     private LyricsTrack fetchLrclib(Query query) throws Exception {
         String title = cleanTitle(query.title());
         String signature = "track_name=" + encode(title);
+        if (query.video()) {
+            // One search per candidate; video intros make the exact duration endpoint unreliable.
+            return rankedMatch(query, candidates(retrieve("search", signature + "&artist_name=" + encode(query.artist()))));
+        }
         if (!query.artist().isBlank()) {
             signature += "&artist_name=" + encode(query.artist());
             String exact = signature;
@@ -194,12 +212,19 @@ final class LyricsLibrary implements AutoCloseable {
         String params = "format=lyricsfile&level=word&title=" + encode(cleanTitle(query.title()));
         if (!query.artist().isBlank()) params += "&artist=" + encode(query.artist());
         if (!query.album().isBlank()) params += "&album=" + encode(query.album());
-        if (query.duration() > 0) params += "&duration=" + query.duration();
+        if (query.duration() > 0 && !query.video()) params += "&duration=" + query.duration();
         String yaml = download(LyricProvider.OPEN_LYRICS, URI.create("https://api.lrcmux.dev/get?" + params), "text/yaml",
             lrclibAvailable() ? userAgent : clientName);
         if (yaml == null) return null;
         var track = LyricsTrack.fromYaml("open-lyrics-" + UUID.nameUUIDFromBytes((query.artist() + '\n' + query.title() + '\n' + query.duration())
-            .getBytes(StandardCharsets.UTF_8)), query.artist(), query.title(), query.duration() * 1000L, yaml, false);
+            .getBytes(StandardCharsets.UTF_8)), query.video() ? "" : query.artist(), query.video() ? "" : query.title(),
+            query.duration() * 1000L, yaml, false);
+        if (query.video()) {
+            var artist = track.artist().isBlank() ? query.artist() : track.artist();
+            var title = track.title().isBlank() ? query.title() : track.title();
+            if (matchScore(query, title, artist, "", track.durationMs() / 1000.0, false) < 0) return null;
+            track = new LyricsTrack(track.key(), artist, title, track.durationMs(), track.lines(), false);
+        }
         return track.withSource(LyricProvider.OPEN_LYRICS, LyricProvider.OPEN_LYRICS.url);
     }
 
@@ -293,11 +318,13 @@ final class LyricsLibrary implements AutoCloseable {
         String artist = comparisonKey(query.artist());
         String album = comparisonKey(query.album());
         String candidate = comparisonKey(cleanTitle(name));
-        boolean exact = title.equals(candidate);
+        boolean exact = title.equals(candidate) || query.video()
+            && title.equals(comparisonKey(VideoTitles.withoutFeature(cleanTitle(name))));
         if (title.isEmpty() || !exact && (!artist.isEmpty() || title.length() < 3 || !candidate.contains(title))) return -1;
-        if (!artist.isEmpty() && !artist.equals(comparisonKey(performer))) return -1;
+        if (!artist.isEmpty() && !artist.equals(comparisonKey(performer))
+                && !(query.video() && artist.equals(comparisonKey(VideoTitles.withoutFeature(performer.split("[,、]", 2)[0]))))) return -1;
         int delta = query.duration() > 0 ? (int) Math.abs(Math.round(duration) - query.duration()) : 0;
-        if (query.duration() > 0 && (duration <= 0 || delta > 6)) return -1;
+        if (query.duration() > 0 && (duration <= 0 || delta > (query.video() ? 20 : 6))) return -1;
         return (exact ? 24 : 0) + (!album.isEmpty() && album.equals(comparisonKey(release)) ? 8 : 0) + (6 - delta) + (words ? 2 : 0);
     }
 

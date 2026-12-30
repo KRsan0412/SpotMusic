@@ -20,7 +20,7 @@ internal sealed class PersonalAi : IDisposable
         "For rows marked pronounce, write the original pronunciation in Hangul only. Use empty strings for all unrequested fields.";
     private readonly HttpClient client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
     {
-        Timeout = TimeSpan.FromSeconds(55), MaxResponseContentBufferSize = 1000000
+        Timeout = TimeSpan.FromSeconds(75), MaxResponseContentBufferSize = 1000000
     };
     private readonly JavaScriptSerializer json = new JavaScriptSerializer();
     private readonly Dictionary<string, string> keys = new Dictionary<string, string>();
@@ -100,12 +100,30 @@ internal sealed class PersonalAi : IDisposable
                 reply["error"] = "response";
             }
         }
-        catch (ProviderFailure error) { reply["status"] = error.Status; }
-        catch (HttpRequestException) { reply["error"] = "transport"; }
-        catch (OperationCanceledException) { reply["error"] = "transport"; }
+        catch (ProviderFailure error) {
+            reply["status"] = error.Status;
+            if (error.DelayMs > 0) reply["retryAfterMs"] = error.DelayMs;
+        }
+        catch (HttpRequestException error) {
+            var cause = error.InnerException as System.Net.WebException;
+            reply["error"] = cause == null ? "transport" : NetworkError(cause.Status);
+        }
+        catch (OperationCanceledException) { reply["error"] = cancellation.IsCancellationRequested ? "cancelled" : "timeout"; }
         catch (ArgumentException) { reply["error"] = "request"; }
         catch (InvalidOperationException) { reply["error"] = "response"; }
         return reply;
+    }
+
+    private static string NetworkError(System.Net.WebExceptionStatus status)
+    {
+        switch (status)
+        {
+            case System.Net.WebExceptionStatus.Timeout: return "timeout";
+            case System.Net.WebExceptionStatus.NameResolutionFailure: return "dns";
+            case System.Net.WebExceptionStatus.SecureChannelFailure:
+            case System.Net.WebExceptionStatus.TrustFailure: return "tls";
+            default: return "transport";
+        }
     }
 
     private bool AllowRequest()
@@ -183,10 +201,15 @@ internal sealed class PersonalAi : IDisposable
         }
         else
         {
+            var config = Map("responseMimeType", "application/json", "maxOutputTokens", 8000);
+            if (model.StartsWith("gemini-3") || model.StartsWith("gemini-4"))
+                config["thinkingConfig"] = Map("thinkingLevel", "low");
+            else if (model.StartsWith("gemini-2.5-flash"))
+                config["thinkingConfig"] = Map("thinkingBudget", 0);
             var response = await Send(engine, key, "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
                 Map("systemInstruction", Map("parts", new[] { Map("text", instructions) }),
-                    "contents", new[] { Map("parts", new[] { Map("text", input) }) },
-                    "generationConfig", Map("responseMimeType", "application/json", "maxOutputTokens", 8000)), cancellation);
+                    "contents", new[] { Map("role", "user", "parts", new[] { Map("text", input) }) },
+                    "generationConfig", config), cancellation);
             var candidates = Items(Get(response, "candidates"));
             if (candidates.Length > 0)
                 foreach (object part in Items(Get(Object(Get(Object(candidates[0]), "content")), "parts")))
@@ -205,7 +228,12 @@ internal sealed class PersonalAi : IDisposable
             if (payload != null) request.Content = new StringContent(json.Serialize(payload), Encoding.UTF8, "application/json");
             using (var response = await client.SendAsync(request, cancellation))
             {
-                if (!response.IsSuccessStatusCode) throw new ProviderFailure((int)response.StatusCode);
+                if (!response.IsSuccessStatusCode) {
+                    var retry = response.Headers.RetryAfter;
+                    var delay = retry == null ? TimeSpan.Zero : retry.Delta ??
+                        ((retry.Date ?? DateTimeOffset.UtcNow) - DateTimeOffset.UtcNow);
+                    throw new ProviderFailure((int)response.StatusCode, (int)Math.Min(3600000, Math.Max(0, delay.TotalMilliseconds)));
+                }
                 return Object(json.DeserializeObject(await response.Content.ReadAsStringAsync()));
             }
         }
@@ -263,7 +291,8 @@ internal sealed class PersonalAi : IDisposable
     private sealed class ProviderFailure : Exception
     {
         internal readonly int Status;
-        internal ProviderFailure(int status) { Status = status; }
+        internal readonly int DelayMs;
+        internal ProviderFailure(int status, int delayMs) { Status = status; DelayMs = delayMs; }
     }
 
     public void Dispose() { client.Dispose(); }
