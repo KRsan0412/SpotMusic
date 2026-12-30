@@ -1,0 +1,16 @@
+# 가수 별칭은 한 줄에 | 로 구분합니다. 첫 번째가 우선 표기입니다.
+# 곡은 가수 : 제목 | 다른 언어 제목 순으로 적습니다. 변경 후 /lyrics reload
+Official髭男dism|Official胡子男dism|Official HIGE DANdism|오피셜히게단디즘
+Official髭男dism : 화이트 노이즈|White Noise|ホワイトノイズ
+ABM|AnythingBecomeMoe
+ABM : 좋아하는 틈새|My Lovely Nook|好きな隙間
+BESTie|베스티
+BESTie : Love Options|연애의 조건
+すりぃ|Three|스리이
+すりぃ : エゴロック|Ego Rock|에고 록
+いよわ|Iyowa|이요와
+いよわ : 熱異常|Heat abnormal|열이상
+imase|이마세
+rusino|ルシノ|루시노
+rusino : 루프 더 룸|Looping the Rooms|ループザルーム
+IU|아이유

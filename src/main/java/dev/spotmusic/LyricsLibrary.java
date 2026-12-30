@@ -320,9 +320,13 @@ final class LyricsLibrary implements AutoCloseable {
         String candidate = comparisonKey(cleanTitle(name));
         boolean exact = title.equals(candidate) || query.video()
             && title.equals(comparisonKey(VideoTitles.withoutFeature(cleanTitle(name))));
-        if (title.isEmpty() || !exact && (!artist.isEmpty() || title.length() < 3 || !candidate.contains(title))) return -1;
         if (!artist.isEmpty() && !artist.equals(comparisonKey(performer))
                 && !(query.video() && artist.equals(comparisonKey(VideoTitles.withoutFeature(performer.split("[,、]", 2)[0]))))) return -1;
+        if (!exact && query.video()) {
+            exact = VideoTitles.candidates(new Query(name, performer, "", 0)).stream()
+                .anyMatch(q -> q.video() && comparisonKey(q.title()).equals(title) && comparisonKey(q.artist()).equals(artist));
+        }
+        if (title.isEmpty() || !exact && (!artist.isEmpty() || title.length() < 3 || !candidate.contains(title))) return -1;
         int delta = query.duration() > 0 ? (int) Math.abs(Math.round(duration) - query.duration()) : 0;
         if (query.duration() > 0 && (duration <= 0 || delta > (query.video() ? 20 : 6))) return -1;
         return (exact ? 24 : 0) + (!album.isEmpty() && album.equals(comparisonKey(release)) ? 8 : 0) + (6 - delta) + (words ? 2 : 0);

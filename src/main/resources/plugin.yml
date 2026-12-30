@@ -1,5 +1,5 @@
 name: SpotMusic
-version: '1.10.0'
+version: '1.10.1'
 main: dev.spotmusic.SpotMusicPlugin
 api-version: '26.4.1'
 commands:

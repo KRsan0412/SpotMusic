@@ -157,6 +157,8 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         preferencesFile = dataDirectory.resolve("preferences.yml");
         boolean firstInstall = Files.notExists(settingsFile) && Files.notExists(preferencesFile);
         saveDefaultConfig();
+        if (Files.notExists(dataDirectory.resolve("video-aliases.txt"))) saveResource("video-aliases.txt", false);
+        VideoTitles.reload(dataDirectory.resolve("video-aliases.txt"));
         try {
             Files.createDirectories(localDirectory);
             settings = readYaml(settingsFile);
@@ -328,6 +330,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         aiKeys = loadedKeys;
         aiRevision++;
         if (bridge != null) bridge.cancelLocalAi();
+        VideoTitles.reload(getDataFolder().toPath().resolve("video-aliases.txt"));
         library.resetLookups();
         refreshLibraryContact();
         for (var entry : sessions.entrySet()) {
