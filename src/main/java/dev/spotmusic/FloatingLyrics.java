@@ -241,7 +241,7 @@ final class FloatingLyrics {
         slot.update(target, text, scale, 0.5f, opacity, inView, audience);
     }
 
-    private static Component withCaption(Component original, AiLyrics.Caption caption, PlayerPreferences preferences) {
+    static Component withCaption(Component original, AiLyrics.Caption caption, PlayerPreferences preferences) {
         if (caption == null) return original;
         if (preferences.pronunciation && !caption.pronunciation().isBlank()) {
             original = original.append(Component.newline()).append(Component.text(caption.pronunciation(), preferences.color(LyricColor.PRONUNCIATION)));

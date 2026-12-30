@@ -14,9 +14,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -92,8 +94,13 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         long captionRevision;
         long captionAiConnection;
         long captionRun;
+        List<String> captionOriginals = List.of();
+        CaptionWork captionWork;
+        final LinkedHashMap<String, List<List<String>>> captionLayouts = new LinkedHashMap<>();
+        List<List<String>> usedCaptionLayout;
+        boolean captionPending;
+        boolean captionFresh;
         boolean keyNotice;
-        boolean captionStarted;
         boolean translationReady;
         boolean pronunciationReady;
         boolean aiTestPending;
@@ -103,8 +110,6 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         AiLyrics.Engine companionCatalogEngine;
         List<AiModelCatalog.Model> companionModels = List.of();
         String companionStatus = "";
-        final Set<Integer> captionBatches = new HashSet<>();
-        final Map<Integer, CaptionRetry> captionRetries = new HashMap<>();
         final Set<String> captionNotices = new HashSet<>();
         final Map<String, AiLyrics.Caption> captions = new HashMap<>();
 
@@ -1308,6 +1313,8 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
     void aiSettingsChanged(Player player) {
         Session session = session(player);
         session.captionTrack = null;
+        session.captionWork = null;
+        session.captionFresh = false;
         session.captionRun++;
         session.captions.clear();
         if (!session.preferences.translation && !session.preferences.pronunciation) return;
@@ -1322,7 +1329,20 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             message(player, "먼저 번역 또는 발음을 켜세요.", NamedTextColor.YELLOW);
             return;
         }
-        aiSettingsChanged(player);
+        if (session.playback == null || session.playback.track.lines().isEmpty()) {
+            message(player, "싱크 가사를 불러오면 AI 번역·발음을 요청합니다.", NamedTextColor.GRAY);
+            return;
+        }
+        if (session.captionPending || session.captionWork != null
+                && session.captionWork.started && !session.captionWork.batches.isEmpty()) {
+            aiNotice(player, session, "현재 곡의 AI 요청이 이미 진행 중입니다.", NamedTextColor.GRAY);
+            return;
+        }
+        session.captionWork = null;
+        session.captionNotices.clear();
+        session.captionFresh = true;
+        session.translationReady = false;
+        session.pronunciationReady = false;
     }
 
     void testAiConnection(Player player) {
@@ -1342,7 +1362,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         long revision = aiRevision;
         long connection = localAiConnection(player, options.engine());
         aiTestStatus(player, session, "AI 연결 확인 중 · " + options.engine().label + " · " + options.model(), NamedTextColor.GRAY);
-        var test = personalAiKeys() ? AiLyrics.localRequest(bridge, id, AiLyrics.probeOptions(options), List.of("The blue light is on."))
+        var test = personalAiKeys() ? AiLyrics.localRequest(bridge, id, AiLyrics.probeOptions(options), AiLyrics.probeRows(options))
             : ai.check(options, revision, null, sharedAiKey(options.engine()));
         test.whenComplete((result, error) -> onServer(() -> {
             session.aiTestPending = false;
@@ -1379,83 +1399,140 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             preferences.pronunciation, preferences.translation);
     }
 
+    private record CaptionRetry(int attempts, long readyAt, boolean fallback) {}
+
+    private static final class CaptionWork {
+        final LyricCaptionPlan plan;
+        final ArrayDeque<List<LyricCaptionPlan.Request>> batches;
+        final Map<String, AiLyrics.Caption> fragments = new HashMap<>();
+        final boolean fresh;
+        CaptionRetry retry;
+        boolean started;
+
+        CaptionWork(AiLyrics.Options options, List<String> originals, boolean fresh) {
+            plan = LyricCaptionPlan.create(options, originals);
+            batches = new ArrayDeque<>(plan.batches());
+            this.fresh = fresh;
+        }
+    }
+
+    public void setLyricCaptionLayout(UUID player, String trackKey, List<List<String>> rows) {
+        Session session = sessions.get(player);
+        if (session == null) return;
+        if (rows.isEmpty()) session.captionLayouts.remove(trackKey);
+        else if (!rows.equals(session.captionLayouts.get(trackKey))) {
+            session.captionLayouts.putLast(trackKey, rows.stream().map(List::copyOf).toList());
+            while (session.captionLayouts.size() > 4) session.captionLayouts.pollFirstEntry();
+        }
+    }
+
+    public List<Component> lyricCaptionComponents(UUID player, List<String> rows) {
+        Session session = sessions.get(player);
+        if (session == null) return List.of();
+        return rows.stream().map(row -> FloatingLyrics.withCaption(
+            Component.empty(), session.captions.get(row), session.preferences)).toList();
+    }
+
+    private static List<String> captionOriginals(LyricsTrack track, List<List<String>> layout) {
+        boolean multi = layout != null && layout.size() == track.lines().size();
+        var originals = new java.util.LinkedHashSet<String>();
+        for (int i = 0; i < track.lines().size(); i++) {
+            var line = track.lines().get(i);
+            if (LyricsTrack.isInstrumental(line.text())) continue;
+            if (multi && !layout.get(i).isEmpty()) {
+                for (String fragment : layout.get(i)) {
+                    if (!LyricsTrack.isInstrumental(fragment)) originals.add(fragment);
+                }
+            } else originals.add(line.text());
+        }
+        return List.copyOf(originals);
+    }
+
     private void updateAi(Player player, Session session, long now) {
         var preferences = session.preferences;
+        if ((!preferences.pronunciation && !preferences.translation) || session.playback.track.lines().isEmpty()) return;
         LyricsTrack track = session.playback.track;
         var options = aiOptions(preferences);
         long revision = aiRevision;
         long connection = localAiConnection(player, options.engine());
-        if (track != session.captionTrack || !options.equals(session.captionOptions) || revision != session.captionRevision
-            || connection != session.captionAiConnection) {
-            session.captions.clear();
-            session.captionBatches.clear();
-            session.captionRetries.clear();
-            session.captionNotices.clear();
+        boolean optionsChanged = !options.equals(session.captionOptions) || revision != session.captionRevision
+            || connection != session.captionAiConnection;
+        var layout = session.captionLayouts.get(track.key());
+        if (track != session.captionTrack || layout != session.usedCaptionLayout || optionsChanged) {
+            List<String> originals = captionOriginals(track, layout);
+            if (optionsChanged || session.captionTrack == null || !track.key().equals(session.captionTrack.key())
+                    || !originals.equals(session.captionOriginals)) {
+                session.captions.clear();
+                session.captionWork = null;
+                session.captionNotices.clear();
+                session.captionRun++;
+                session.keyNotice = false;
+                session.translationReady = false;
+                session.pronunciationReady = false;
+            }
             session.captionTrack = track;
+            session.usedCaptionLayout = layout;
+            session.captionOriginals = originals;
             session.captionOptions = options;
             session.captionRevision = revision;
             session.captionAiConnection = connection;
-            session.captionRun++;
-            session.keyNotice = false;
-            session.captionStarted = false;
-            session.translationReady = false;
-            session.pronunciationReady = false;
         }
-        if ((!preferences.pronunciation && !preferences.translation) || track.lines().isEmpty()) return;
-        long position = session.playback.position(now) + preferences.globalOffset + preferences.trackOffset(track.key());
-        int line = Math.clamp(track.firstAfter(position) - 1, 0, track.lines().size() - 1);
-        int current = line / AiLyrics.BATCH_SIZE;
-        int last = Math.min(line + 3, track.lines().size() - 1) / AiLyrics.BATCH_SIZE;
-        for (int block = current; block <= last; block++) {
-            CaptionRetry retry = session.captionRetries.get(block);
-            if (retry != null && now - retry.readyAt() < 0) continue;
-            if (session.captionBatches.add(block)) requestAi(player, session, track, options, block);
-        }
-    }
-
-    private record CaptionRetry(int attempts, long readyAt, boolean fallback) {}
-
-    private void requestAi(Player owner, Session session, LyricsTrack track, AiLyrics.Options options, int block) {
-        int offset = block * AiLyrics.BATCH_SIZE;
-        var lines = track.lines().subList(offset, Math.min(offset + AiLyrics.BATCH_SIZE, track.lines().size())).stream()
-            .map(LyricsTrack.Line::text).filter(text -> !LyricsTrack.isInstrumental(text)).distinct().toList();
-        if (lines.isEmpty()) return;
-        if (LyricCaptionPlan.create(options, lines).requests().isEmpty()) {
-            if (lines.stream().anyMatch(LyricCaptionPlan::hasHangul)) {
-                if (options.translation() && options.target() == LyricLanguage.KO) {
-                    aiNotice(owner, session, "한국어로 된 가사 구간은 번역을 생략했습니다.", NamedTextColor.GRAY);
+        if (session.captionPending) return;
+        if (session.captionWork == null) {
+            session.captionWork = new CaptionWork(options, session.captionOriginals, session.captionFresh);
+            session.captionFresh = false;
+            if (session.captionWork.batches.isEmpty()) {
+                if (session.captionOriginals.stream().anyMatch(LyricCaptionPlan::hasHangul)) {
+                    if (options.translation() && options.target() == LyricLanguage.KO) {
+                        aiNotice(player, session, "한국어로 된 가사 구간은 번역을 생략했습니다.", NamedTextColor.GRAY);
+                    }
+                    if (options.pronunciation()) {
+                        aiNotice(player, session, "한글로 된 가사 구간은 발음 표기를 생략했습니다.", NamedTextColor.GRAY);
+                    }
                 }
-                if (options.pronunciation()) {
-                    aiNotice(owner, session, "한글로 된 가사 구간은 발음 표기를 생략했습니다.", NamedTextColor.GRAY);
-                }
+                return;
             }
-            return;
         }
-        if (!hasAiKey(owner, options.engine())) {
-            if (!session.keyNotice) message(owner, options.task() + " 실패 · " + aiKeyHint(options.engine()), NamedTextColor.YELLOW);
+        CaptionWork work = session.captionWork;
+        if (work.batches.isEmpty() || work.retry != null && now - work.retry.readyAt() < 0) return;
+        if (!hasAiKey(player, options.engine())) {
+            if (!session.keyNotice) message(player, options.task() + " 실패 · " + aiKeyHint(options.engine()), NamedTextColor.YELLOW);
             session.keyNotice = true;
             return;
         }
-        long revision = aiRevision;
-        long connection = localAiConnection(owner, options.engine());
+        requestAi(player, session, options, work);
+    }
+
+    private void requestAi(Player owner, Session session, AiLyrics.Options options, CaptionWork work) {
+        long revision = session.captionRevision;
+        long connection = session.captionAiConnection;
         long run = session.captionRun;
         UUID id = owner.getUniqueId();
-        if (!session.captionStarted) {
-            session.captionStarted = true;
-            message(owner, options.task() + " 요청 중 · " + options.engine().label + " · " + track.label(), NamedTextColor.GRAY);
+        if (!work.started) {
+            work.started = true;
+            message(owner, "곡 전체 " + options.task() + " 요청 중 · " + options.engine().label + " · " + session.captionTrack.label(),
+                NamedTextColor.GRAY);
         }
-        CaptionRetry previousRetry = session.captionRetries.get(block);
+        CaptionRetry previousRetry = work.retry;
         boolean local = personalAiKeys();
         var requestedOptions = local && previousRetry != null && previousRetry.fallback() ? options.localFallback() : options;
-        var request = local ? AiLyrics.localRequest(bridge, id, requestedOptions, lines)
-            : ai.request(new AiLyrics.Batch(options, revision, null, lines), sharedAiKey(options.engine()));
+        var rows = work.batches.getFirst();
+        session.captionPending = true;
+        var request = local ? AiLyrics.localRequest(bridge, id, requestedOptions, rows)
+            : ai.request(new AiLyrics.Batch(options, revision, null, rows), sharedAiKey(options.engine()), work.fresh);
         request.whenComplete((result, error) -> onServer(() -> {
+            session.captionPending = false;
             Player player = Bukkit.getPlayer(id);
-            if (player == null || sessions.get(id) != session || session.playback == null || session.playback.track != track
+            if (player == null || sessions.get(id) != session || session.playback == null
+                || session.playback.track != session.captionTrack || session.captionWork != work
                 || session.captionRun != run || aiRevision != revision || connection != localAiConnection(player, options.engine())) return;
             if (error == null) {
-                session.captionRetries.remove(block);
-                acceptAiResult(player, session, options, result);
+                work.retry = null;
+                work.batches.removeFirst();
+                work.fragments.putAll(result.captions());
+                var assembled = new AiLyrics.Result(work.plan.detectedLanguage(result.language(), options.target()),
+                    work.plan.assemble(work.fragments), result.model(), result.missingParts());
+                acceptAiResult(player, session, options, assembled);
                 return;
             }
             Throwable cause = lookupCause(error);
@@ -1467,20 +1544,20 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
             int limit = failure != null && (failure.status == 503 || rejectedFallback) ? 3 : 1;
             boolean retry = failure != null && (failure.retryable || rejectedFallback) && attempts < limit;
             if (retry) {
-                session.captionBatches.remove(block);
                 long backoff = 7_000L << attempts;
                 long delay = Math.max(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(600), failure.delayMs);
                 boolean fallback = local && failure.status == 503 && requestedOptions == options
                     && (previousRetry == null || !previousRetry.fallback());
-                session.captionRetries.put(block, new CaptionRetry(attempts + 1,
-                    System.nanoTime() + Duration.ofMillis(delay).toNanos(), fallback));
+                work.retry = new CaptionRetry(attempts + 1, System.nanoTime() + Duration.ofMillis(delay).toNanos(), fallback);
+            } else {
+                work.retry = null;
+                work.batches.clear();
             }
-            getLogger().log(retry ? java.util.logging.Level.INFO : java.util.logging.Level.WARNING,
+            getLogger().log(retry ? Level.INFO : Level.WARNING,
                 options.engine().label + " lyric translation (" + requestedOptions.model() + "): " + detail);
             aiNotice(player, session, options.task() + " 실패 · " + detail + (retry ? " 잠시 후 다시 시도합니다." : ""), NamedTextColor.YELLOW);
         }));
     }
-
     private void acceptAiResult(Player player, Session session, AiLyrics.Options options, AiLyrics.Result result) {
         session.captions.putAll(result.captions());
         boolean translated = options.translation() && result.captions().values().stream().anyMatch(caption -> !caption.translation().isBlank());
@@ -1500,6 +1577,7 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         if (result.missingParts() > 0) {
             aiNotice(player, session, "AI가 일부 가사 구간의 응답을 반환하지 않았습니다. 받은 구간은 표시합니다.", NamedTextColor.YELLOW);
         }
+        if (!session.captionWork.batches.isEmpty()) return;
         if (options.translation() && !translated && !session.translationReady) {
             boolean same = options.target().matches(source);
             aiNotice(player, session, same ? "원문이 이미 " + options.target().label + "라 번역을 생략했습니다."
@@ -1629,3 +1707,4 @@ public final class SpotMusicPlugin extends JavaPlugin implements Listener {
         sender.sendMessage(Component.text(text, color));
     }
 }
+

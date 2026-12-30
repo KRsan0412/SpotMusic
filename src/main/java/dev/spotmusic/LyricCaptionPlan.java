@@ -6,6 +6,9 @@ import java.util.List;
 import java.util.Map;
 
 final class LyricCaptionPlan {
+    // The existing Windows and Android companions enforce these limits per request.
+    private static final int MAX_REQUEST_ROWS = 96;
+    private static final int MAX_REQUEST_CHARS = 6_000;
     record Request(String text, boolean pronunciation, boolean translation) {}
     private record Span(int start, int end) {}
     private record Line(String text, List<Span> pronunciation, List<Span> translation) {}
@@ -43,6 +46,23 @@ final class LyricCaptionPlan {
 
     List<Request> requests() { return requests; }
 
+    List<List<Request>> batches() {
+        var batches = new ArrayList<List<Request>>();
+        int start = 0;
+        int chars = 0;
+        for (int index = 0; index < requests.size(); index++) {
+            int size = requests.get(index).text().length();
+            if (index - start == MAX_REQUEST_ROWS || chars + size > MAX_REQUEST_CHARS) {
+                batches.add(requests.subList(start, index));
+                start = index;
+                chars = 0;
+            }
+            chars += size;
+        }
+        if (start < requests.size()) batches.add(requests.subList(start, requests.size()));
+        return List.copyOf(batches);
+    }
+
     String detectedLanguage(String detected, LyricLanguage target) {
         return mixedKorean && target == LyricLanguage.KO ? "mul" : detected;
     }
@@ -57,10 +77,6 @@ final class LyricCaptionPlan {
             }
         }
         return Map.copyOf(result);
-    }
-
-    int missingParts(Map<String, AiLyrics.Caption> parts) {
-        return (int) requests.stream().filter(part -> !parts.containsKey(part.text())).count();
     }
 
     static boolean hasHangul(String text) {

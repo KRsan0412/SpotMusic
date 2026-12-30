@@ -217,6 +217,9 @@ final class PlaybackBridge implements AutoCloseable {
         }
         Connection connection = players.get(player);
         connection.jobs.removeIf(job -> job.result().isDone());
+        for (AiJob job : connection.jobs) {
+            if (job.request().equals(request)) return job.result();
+        }
         if (connection.jobs.size() >= MAX_AI_JOBS) {
             return CompletableFuture.failedFuture(new AiLyrics.Failure("Windows 도우미의 AI 요청 대기열이 가득 찼습니다.", true));
         }

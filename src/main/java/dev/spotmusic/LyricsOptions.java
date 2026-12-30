@@ -67,7 +67,7 @@ final class LyricsOptions implements InventoryHolder {
             inventory.setItem(21, LyricsMenu.icon(Material.WRITABLE_BOOK, "번역", preferences.translation ? "켜짐" : "꺼짐"));
             inventory.setItem(23, LyricsMenu.icon(Material.MAP, "가사 원문 언어", preferences.sourceLanguage.label));
             inventory.setItem(25, LyricsMenu.icon(Material.FILLED_MAP, "번역 도착어", preferences.targetLanguage.label));
-            inventory.setItem(30, LyricsMenu.icon(Material.CLOCK, "AI 다시 요청", "현재 가사의 번역·발음을 다시 요청"));
+            inventory.setItem(30, LyricsMenu.icon(Material.CLOCK, "AI 다시 요청", "현재 곡 전체의 번역·발음을 다시 요청"));
             if (plugin.canEditAiKey(player)) {
                 inventory.setItem(32, LyricsMenu.icon(Material.SPYGLASS, "AI 연결 테스트", "테스트 문장으로 현재 키와 모델을 확인"));
             }
