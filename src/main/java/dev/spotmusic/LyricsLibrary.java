@@ -348,7 +348,7 @@ final class LyricsLibrary implements AutoCloseable {
         boolean exact = title.equals(candidate) || query.video()
             && title.equals(comparisonKey(VideoTitles.withoutFeature(cleanTitle(name))));
         boolean artistMatches = artist.isEmpty() || artist.equals(comparisonKey(performer))
-                || query.video() && artist.equals(comparisonKey(VideoTitles.withoutFeature(performer.split("[,、]", 2)[0])));
+                || query.video() && VideoTitles.matchesArtist(artist, performer);
         if (!artistMatches && !(query.video() && query.artist().matches("[A-Z]{2,5}") && name.contains(query.artist()))) return -1;
         if ((!exact || !artistMatches) && query.video()) {
             exact = VideoTitles.candidates(new Query(name, performer, "", 0)).stream()

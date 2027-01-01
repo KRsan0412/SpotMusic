@@ -81,9 +81,11 @@ final class VideoTranslation {
         var artists = new LinkedHashSet<String>();
         var seen = new HashSet<String>();
         for (Query q : input) if (q.video()) {
+            seen.add(key(q));
+            // Reversed searches are independent guesses, not translations of each field.
+            if (!q.equals(first) && q.artist().equals(first.title()) && q.title().equals(first.artist())) continue;
             titles.add(q.title());
             artists.add(q.artist());
-            seen.add(key(q));
         }
         var jobs = new LinkedHashMap<Term, CompletableFuture<String>>();
         for (var target : List.of("en", "ja")) {

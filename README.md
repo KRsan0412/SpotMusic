@@ -95,6 +95,7 @@ playback-bridge:
 ## 수동으로 가사 불러오기
 
 - 유튜브 등에서 도우미가 영상 제목을 받으면 따옴표 안의 곡명, `가수 - 제목`, `제목 / 가수`와 괄호 안의 다른 언어 표기를 검색 후보로 사용합니다. 공식 영상 표시와 피처링 표기를 정리하고 가사 제공자 우선순위에 따라 검색합니다. `【가수】제목`, `가수 _ 제목` 형식도 지원합니다. 영상에 별도 인트로가 있으면 곡별 오프셋으로 맞춰 주세요.
+- 라이브 영상에서는 `Live Clip`, 공연명, 공식 영상 표시를 정리하고 공식 채널명을 참고해 곡명과 가수를 구분합니다. 예를 들어 `이지금 [IU Official]` 채널의 `IU 'Love wins all' Live Clip (2024 IU HEREH WORLD TOUR CONCERT ENCORE : THE WINNING)`은 `IU`와 `Love wins all`로 검색합니다. `제목 by 가수`, `가수 | 제목`, `제목 | 가수`도 인식합니다. 라이브와 음원은 가사 진행 속도가 다를 수 있습니다.
 - 영상에 적힌 가수명과 곡명으로 싱크를 찾지 못하면 [MyMemory](https://mymemory.translated.net/doc/usagelimits.php)에 해당 이름과 제목을 보내 영어·일본어 번역을 요청합니다. 제공자마다 원문과 번역을 섞은 후보를 최대 6개 더 검색합니다. 번역은 공식 발매명과 다를 수 있습니다. MyMemory는 별도 키가 필요 없으며 번역 서비스에 장애가 있거나 한도를 소진해도 원문 검색은 계속됩니다. 외부 번역을 끄려면 `config.yml`의 `lyric-providers.translate-video-search`를 `false`로 바꾸고 `/lyrics reload`를 실행하세요.
 - MyMemory가 한도 초과, 오류, 시간 초과로 번역을 반환하지 못하면 해당 항목만 Google → Microsoft 순으로 다시 시도합니다. 기본 보조 수단은 [ivLyrics의 Google 번역 방식](https://github.com/ivLis-Studio/ivLyrics/blob/main/src/providers/ai/Addon_AI_GoogleTranslate.js)을 참고한 키 없는 Google 웹 번역입니다. 비공식 웹 호출이므로 제한되거나 동작이 변경될 수 있습니다. 아래 공식 API는 선택 사항이며 사용량에 따라 요금이 발생할 수 있습니다.
   - [Google Cloud Translation Basic v2](https://docs.cloud.google.com/translate/docs/authentication)로 Google 웹 번역을 대체하려면 서버 환경 변수 `SPOTMUSIC_GOOGLE_TRANSLATE_KEY`를 설정하세요.
