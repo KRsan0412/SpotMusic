@@ -17,6 +17,21 @@ final class VideoTitles {
     private static final Pattern WRAPPED = Pattern.compile("^[【\\[]([^】\\]]+)[】\\]]\\s*(.+)$");
     private static final Pattern TRAILER = Pattern.compile("(?iu)\\s*(?:\\[(?:가사|해석|발음|한글 자막|lyrics)[^\\]]*\\]|\\([^()]*\\s(?:op|ed|ost)\\s*\\d*\\))$");
     private static final Pattern LONG = Pattern.compile("(?iu)\\s*\\(long\\s+ver\\.?\\)$");
+    // Remove caption badges before treating a pipe as a separator between title fields.
+    private static final Pattern BRACKETS = Pattern.compile("【([^【】]*)】|\\[([^\\[\\]]*)\\]|\\(([^()]*)\\)");
+    private static final String CAPTION_LABEL = "(?:가사(?:해석|번역|발음)?|발음|해석|번역|자막|한글자막|한글|한국어|일본어|영어|"
+        + "歌詞|字幕|和訳|翻訳|lyrics?|translation|subtitles?|subs?|kor?|eng?|jp|ja|romaji|romanized)";
+    private static final Pattern CAPTION = Pattern.compile("(?iu)(?:가사(?:해석|번역|발음)?|歌詞|lyrics?|자막|字幕|"
+        + CAPTION_LABEL + "(?:[\\s|/·•,+:&・、-]+" + CAPTION_LABEL + ")+)");
+
+    private static String stripCaptionBadges(String input) {
+        return BRACKETS.matcher(input).replaceAll(match -> {
+            String badge = match.group();
+            String body = badge.substring(1, badge.length() - 1).strip();
+            if (CAPTION.matcher(body).matches()) return " ";
+            return java.util.regex.Matcher.quoteReplacement(badge);
+        }).strip();
+    }
     private static final String BADGE = "(?:(?:official|4k|hd|full)\\s+)*(?:official|music video|m/?v|pv|audio|visualizer|performance(?: video)?|live(?: clip| video| session| performance| stage| ver\\.?)?|lyrics?(?: video)?|라이브(?: 클립)?|가사|뮤직비디오|4k|hd)";
     private static final Pattern TAG = Pattern.compile("(?iu)^(?:\\[|【|\\()\\s*" + BADGE + "\\s*[\\]】)]\\s*");
     private static final Pattern END_TAG = Pattern.compile("(?iu)\\s*[\\[(【]\\s*(?:" + BADGE + "|live (?:at|from|in) .+|[^()\\[\\]]*\\b(?:world tour|concert|encore)\\b[^()\\[\\]]*)\\s*[\\])】]$");
@@ -56,7 +71,7 @@ final class VideoTitles {
         var result = new LinkedHashSet<Query>();
         String input = Normalizer.normalize(raw.title(), Normalizer.Form.NFKC).replace("\\_", "_").strip();
         String uploader = channel(Normalizer.normalize(raw.artist(), Normalizer.Form.NFKC));
-        String clean = stripLabels(input);
+        String clean = stripLabels(stripCaptionBadges(input));
         clean = clean.replaceFirst("^.+?:\\s+(?=.+\\s[-–—_]\\s.+)", "");
         boolean marked = !input.equals(clean) || clean.contains("|") || FEATURE.matcher(clean).find()
             || !uploader.equals(raw.artist());

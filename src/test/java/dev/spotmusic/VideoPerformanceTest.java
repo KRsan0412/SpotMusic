@@ -14,6 +14,15 @@ public final class VideoPerformanceTest {
     }
 
     public static void main(String[] args) {
+        String video = "💫 우리들을 감동시킨 그 노래 | RADWIMPS - 前前前世 ( 전전전세 )【가사 해석 | Lyrics】";
+        check(video, "Channel", "RADWIMPS", "前前前世");
+        var names = VideoTitles.candidates(new Query(video, "Channel", "", 284));
+        if (!names.contains(new Query("전전전세", "RADWIMPS", "", 284, true))) throw new AssertionError(names);
+        for (String badge : List.of("【가사 해석 | Lyrics】", "[가사/번역/발음]", "（歌詞｜和訳）", "【Lyrics • KOR SUB】")) {
+            check("소개 | Artist - Song (곡명)" + badge, "Channel", "Artist", "Song");
+            check(badge + " Artist - Song (Remix)", "Channel", "Artist", "Song (Remix)");
+        }
+        check("【歌手】曲名【歌詞 | Lyrics】", "Channel", "歌手", "曲名");
         var channel = "이지금 [IU Official]";
         String clip = " Live Clip (2024 IU HEREH WORLD TOUR CONCERT ENCORE : THE WINNING)";
         for (String prefix : List.of("IU 'Love wins all'", "IU Love wins all", "IU ‘Love wins all’",
